@@ -1,9 +1,8 @@
 import * as React from "react";
 import { Layers, Check, Mail, Copy, ArrowDown } from "lucide-react";
 import type { ShowcaseViewOut } from "@/api/types";
-import { Badge } from "@/components/ui/badge";
 import { copyTextToClipboard } from "@/lib/clipboard";
-import { formatDateShort, formatRub, pluralizeRu } from "@/lib/formatters";
+import { formatRub } from "@/lib/formatters";
 import logoImage from "@/assets/images/logo.png";
 
 interface ShowcaseExecutiveHeaderProps {
@@ -46,28 +45,10 @@ export function ShowcaseExecutiveHeader({
     (i) => i.client_reaction === "interested"
   );
   const approvedCount = approvedItems.length;
-  const approvedOnRequestCount = approvedItems.filter(
-    (item) => item.actual_price === null
-  ).length;
-  const approvedTotalPrice = approvedItems.reduce((acc, item) => {
-    if (item.actual_price === null) return acc;
-    return acc + item.actual_price;
-  }, 0);
-  const approvedOnlyOnRequest =
-    approvedCount > 0 && approvedOnRequestCount === approvedCount;
-
-  const onRequestCount = showcase.items.filter(
-    (item) => item.actual_price === null
-  ).length;
-  const onlyOnRequest =
-    onRequestCount > 0 &&
-    onRequestCount === showcase.items.length &&
-    showcase.total_actual_price === 0;
-
-  const totalBasePrice = showcase.items.reduce((acc, item) => {
-    if (item.actual_price === null) return acc;
-    return acc + (item.base_price ?? item.actual_price);
-  }, 0);
+  const approvedTotalPrice = approvedItems.reduce(
+    (acc, item) => acc + (item.price ?? 0),
+    0
+  );
 
   // Извлекаем чистое имя куратора и инициалы для персонального бейджа
   const rawName = showcase.manager_full_name || "Персональный куратор";
@@ -215,43 +196,19 @@ export function ShowcaseExecutiveHeader({
               </div>
             </div>
 
-            {/* Сумма организационных взносов и выгода */}
+            {/* Сумма организационных взносов */}
             <div className="flex-1 flex flex-col justify-center gap-3">
               <div>
                 <div className="flex items-baseline justify-between text-xs text-[#8E95A0]">
                   <span>Организационные взносы площадок:</span>
-                  {showcase.total_savings > 0 &&
-                    totalBasePrice > showcase.total_actual_price && (
-                      <span className="text-[#8E95A0] line-through tabular-nums">
-                        {formatRub(totalBasePrice)}
-                      </span>
-                    )}
                 </div>
 
                 <div className="mt-1 flex flex-wrap items-baseline gap-2.5 tabular-nums">
-                  {onlyOnRequest ? (
-                    <span className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
-                      По запросу
-                    </span>
-                  ) : (
-                    <>
-                      <span className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
-                        {formatRub(showcase.total_actual_price)}
-                      </span>
-                      <span className="text-xs text-[#8E95A0]">с НДС</span>
-                    </>
-                  )}
-
-                  {onRequestCount > 0 && (
-                    <Badge variant="ebAmber" asSlanted={false} className="text-[11px]">
-                      + {onRequestCount}{" "}
-                      {pluralizeRu(onRequestCount, [
-                        "спецпроект",
-                        "спецпроекта",
-                        "спецпроектов",
-                      ])}{" "}
-                      по запросу
-                    </Badge>
+                  <span className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
+                    {formatRub(showcase.total_price)}
+                  </span>
+                  {showcase.total_price > 0 && (
+                    <span className="text-xs text-[#8E95A0]">с НДС</span>
                   )}
                 </div>
 
@@ -265,46 +222,11 @@ export function ShowcaseExecutiveHeader({
                       <span className="font-serif italic">В плане клиента:</span>
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5 font-semibold text-white">
-                      {approvedOnlyOnRequest ? (
-                        <span className="text-[#E5C378]">
-                          {approvedOnRequestCount} по запросу
-                        </span>
-                      ) : (
-                        <>
-                          <span>{formatRub(approvedTotalPrice)}</span>
-                          {approvedOnRequestCount > 0 && (
-                            <span className="text-[11px] font-medium text-[#E5C378]">
-                              + {approvedOnRequestCount} по запросу
-                            </span>
-                          )}
-                        </>
-                      )}
+                      <span>{formatRub(approvedTotalPrice)}</span>
                     </div>
                   </div>
                 )}
               </div>
-
-              {/* Выгода по спецтарифам Early Bird */}
-              {showcase.total_savings > 0 && (
-                <div className="rounded-[8px] border border-[#1E5241] bg-[#0E241E]/90 p-3">
-                  <div className="flex items-center justify-between gap-2 tabular-nums">
-                    <span className="font-serif italic text-xs font-semibold text-[#D1D5DB]">
-                      Выгода по спецтарифам:
-                    </span>
-                    <Badge variant="ebEmerald" asSlanted={false} className="text-[11px]">
-                      −{formatRub(showcase.total_savings)}
-                    </Badge>
-                  </div>
-                  {showcase.min_early_bird_deadline && (
-                    <p className="mt-1.5 text-[11px] text-[#8E95A0] tabular-nums">
-                      Фиксация льготных условий при бронировании до{" "}
-                      <strong className="font-semibold text-white">
-                        {formatDateShort(showcase.min_early_bird_deadline)}
-                      </strong>
-                    </p>
-                  )}
-                </div>
-              )}
             </div>
 
             {/* Нижняя сноска и быстрый переход к выбору площадок */}

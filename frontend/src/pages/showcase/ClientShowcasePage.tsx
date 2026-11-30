@@ -317,7 +317,7 @@ export function ClientShowcasePage() {
                   [
                     { id: "all", label: "Все" },
                     { id: "speaker", label: "Спикер" },
-                    { id: "delegate", label: "Делегат" },
+                    { id: "delegate", label: "Посетитель" },
                     { id: "sponsor", label: "Стенд / Партнёр" },
                   ] as { id: ShowcaseRoleFilter; label: string }[]
                 ).map((tab) => {

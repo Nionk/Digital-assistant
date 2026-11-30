@@ -24,7 +24,6 @@ import {
   FORMAT_SHORT_LABELS,
   ROLE_BADGE_LABELS,
   formatCalendarBadge,
-  formatDateShort,
   formatRub,
 } from "@/lib/formatters";
 import { getEventCoverVisual } from "@/lib/eventCovers";
@@ -334,7 +333,7 @@ export function ShowcaseEventCard({
 
           {/* Нижний блок внутри контента (прижат к низу через mt-auto для ровной линии в ряду карточек) */}
           <div className="mt-auto pt-4">
-            {/* Стоимость, роль участия и выгода Early Bird */}
+            {/* Стоимость и роль участия */}
             <div className="flex items-end justify-between border-t border-[#21262F] pt-3.5 tabular-nums">
               <div className="min-w-0 pr-2">
                 <div className="flex items-center gap-1.5">
@@ -360,24 +359,17 @@ export function ShowcaseEventCard({
 
               <div className="shrink-0 text-right">
                 <div className="flex items-baseline justify-end gap-1.5">
-                  {item.savings > 0 && item.base_price && (
-                    <span className="text-xs text-[#8E95A0] line-through">
-                      {formatRub(item.base_price)}
-                    </span>
-                  )}
-                  <span className="text-lg font-bold text-white">
-                    {formatRub(item.actual_price)}
+                  <span
+                    className={cn(
+                      "text-lg font-bold",
+                      item.price === 0 ? "text-[#34D399]" : "text-white"
+                    )}
+                  >
+                    {formatRub(item.price)}
                   </span>
                 </div>
 
-                {item.savings > 0 ? (
-                  <span className="mt-0.5 inline-block shrink-0 rounded-[4px] border border-[#1E5241] bg-[#0E241E] px-2 py-0.5 text-[11px] font-bold text-[#34D399] tabular-nums">
-                    ВЫГОДА {formatRub(item.savings)}
-                    {item.early_bird_deadline
-                      ? ` до ${formatDateShort(item.early_bird_deadline).slice(0, 5)}`
-                      : ""}
-                  </span>
-                ) : (
+                {item.price !== 0 && item.price !== null && (
                   <span className="text-[11px] text-[#8E95A0]">
                     Фиксированный взнос
                   </span>

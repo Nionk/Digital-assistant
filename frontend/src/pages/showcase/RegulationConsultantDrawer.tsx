@@ -20,7 +20,6 @@ import { Badge } from "@/components/ui/badge";
 import {
   ROLE_BADGE_LABELS,
   formatDateRange,
-  formatDateShort,
   formatRub,
 } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
@@ -329,19 +328,14 @@ export function RegulationConsultantDrawer({
                   Взнос организатора:
                 </span>
                 <div className="mt-1">
-                  <span className="block text-base font-bold text-white">
-                    {formatRub(activeEvent.actual_price)}
+                  <span
+                    className={cn(
+                      "block text-base font-bold",
+                      activeEvent.price === 0 ? "text-[#34D399]" : "text-white"
+                    )}
+                  >
+                    {formatRub(activeEvent.price)}
                   </span>
-                  {activeEvent.savings > 0 && (
-                    <div className="mt-1">
-                      <Badge variant="ebEmerald" asSlanted={false} className="text-[11px]">
-                        Выгода {formatRub(activeEvent.savings)}
-                        {activeEvent.early_bird_deadline
-                          ? ` до ${formatDateShort(activeEvent.early_bird_deadline)}`
-                          : ""}
-                      </Badge>
-                    </div>
-                  )}
                 </div>
               </div>
 
