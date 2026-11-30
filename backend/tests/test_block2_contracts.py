@@ -132,26 +132,20 @@ class TestBlock2ContractsSuite(unittest.IsolatedAsyncioTestCase):
                 tariff_name="Пакет Спикер",
                 participation_role="speaker",
                 base_price=150000.0,
-                early_bird_price=120000.0,
-                early_bird_deadline=today + datetime.timedelta(days=5),
                 included_benefits="Выступление 20 мин.",
             )
             tar_del = EventTariff(
                 event_id=ev_active.id,
-                tariff_name="Делегат",
+                tariff_name="Посетитель",
                 participation_role="delegate",
                 base_price=50000.0,
-                early_bird_price=None,
-                early_bird_deadline=None,
                 included_benefits="Вход в залы.",
             )
             tar_arch = EventTariff(
                 event_id=ev_archived.id,
-                tariff_name="Архивный делегат",
+                tariff_name="Архивный посетитель",
                 participation_role="delegate",
                 base_price=40000.0,
-                early_bird_price=None,
-                early_bird_deadline=None,
                 included_benefits="Доступ на площадку.",
             )
             s.add_all([tar_spk, tar_del, tar_arch])
@@ -442,13 +436,14 @@ class TestBlock2ContractsSuite(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sel_data["status"], "published")
         self.assertEqual(sel_data["magic_token"], str(pub_token))
         self.assertEqual(sel_data["generated_pitch_text"], "Согласованное КП для восстановления")
-        self.assertEqual(len(sel_data["bundle_variants"]), 1)
+        self.assertNotIn("bundle_variants", sel_data)
+        self.assertIsNotNone(sel_data["primary_bundle"])
 
-        v1 = sel_data["bundle_variants"][0]
+        v1 = sel_data["primary_bundle"]
         self.assertEqual(len(v1["items"]), 3)
         by_ev = {it["event_id"]: it for it in v1["items"]}
 
-        # Фолбэк по "спикер" в ai_rationale должен выбрать Пакет Спикер (120 000 ₽)
+        # Фолбэк по "спикер" в ai_rationale должен выбрать Пакет Спикер (150 000 ₽)
         self.assertEqual(by_ev[self.ev_active_id]["recommended_tariff"]["tariff_id"], self.tar_spk_id)
         self.assertEqual(len(by_ev[self.ev_active_id]["available_tariffs"]), 2)
 
@@ -460,10 +455,9 @@ class TestBlock2ContractsSuite(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(by_ev[self.ev_no_tariffs_id]["recommended_tariff"]["tariff_id"], 0)
         self.assertEqual(len(by_ev[self.ev_no_tariffs_id]["available_tariffs"]), 1)
 
-        # Суммы: 120 000 (EB) + 40 000 + 0 = 160 000, экономия 30 000
-        self.assertEqual(v1["total_actual_price"], 160000.0)
-        self.assertEqual(v1["total_base_price"], 190000.0)
-        self.assertEqual(v1["total_savings"], 30000.0)
+        # Суммы: 150 000 + 40 000 + 0 = 190 000 ₽
+        self.assertEqual(v1["total_price"], 190000.0)
+        self.assertNotIn("total_savings", v1)
 
     async def test_03_reply_to_message_id_resolved_questions_and_showcase_email(self) -> None:
         """Проверка строгой привязки reply_to_message_id, resolved_questions, IDOR и manager_email."""

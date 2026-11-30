@@ -11,7 +11,7 @@ import pymupdf as fitz
 # Add backend directory to sys.path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from app.models.models import Event, ScraperSeenUrl, ScraperSource
+from app.models.models import Event, EventTariff, ScraperSeenUrl, ScraperSource
 from app.schemas.event_ingestion import EventIngestionSchema
 from app.services import scraper as scraper_pkg
 from app.services.scraper import (
@@ -97,7 +97,14 @@ class TestPhase2ReviewFixes(unittest.IsolatedAsyncioTestCase):
     """Тесты исправлений Фазы 1 (Блок 0)."""
 
     def test_archdaily_rejects_online_platform_and_global_webinars_allows_rf(self) -> None:
-        archdaily_src = next(s for s in CUSTOMER_SOURCES_REGISTRY if s.source_key == "archdaily")
+        rss_src = CustomerSourceConfig(
+            source_key="custom_global_rss",
+            display_name="Глобальный RSS-каталог",
+            catalog_urls=("https://www.archdaily.com/rss",),
+            adapter_type="rss",
+            russia_online_only=True,
+            is_builtin=False,
+        )
         rss_xml = """<?xml version="1.0" encoding="utf-8"?>
         <rss version="2.0">
           <channel>
@@ -122,13 +129,16 @@ class TestPhase2ReviewFixes(unittest.IsolatedAsyncioTestCase):
           </channel>
         </rss>
         """
-        result = extract_discovery_candidates(rss_xml, archdaily_src)
-        self.assertEqual(result.rejected_geo, 2)
+        result = extract_discovery_candidates(rss_xml, rss_src)
+        self.assertEqual(result.rejected_geo, 1)
         self.assertEqual(
             [c.url for c in result.candidates],
-            ["https://www.archdaily.com/102003/spb-urban-conf"],
+            [
+                "https://www.archdaily.com/102002/global-online-webinar",
+                "https://www.archdaily.com/102003/spb-urban-conf",
+            ],
         )
-        # Для глобальных источников _ONLINE_TITLE_RE удален: "From an Online Platform" не проходит
+        # "From an Online Platform" не проходит даже при allow_global_online=True
         self.assertFalse(
             _passes_russia_online_geo(
                 "ATN Summit: From an Online Platform",
@@ -143,6 +153,14 @@ class TestPhase2ReviewFixes(unittest.IsolatedAsyncioTestCase):
                 "Virtual webinar for architects",
                 "Events",
                 allow_global_online=True,
+            )
+        )
+        self.assertFalse(
+            _passes_russia_online_geo(
+                "Global Online Architecture Webinar",
+                "Virtual webinar for architects",
+                "Online",
+                allow_global_online=False,
             )
         )
 
@@ -160,22 +178,27 @@ class TestPhase2ReviewFixes(unittest.IsolatedAsyncioTestCase):
             </div>
           </article>
           <article class="card">
-            <a class="card__media" href="/event/design-conf-spb/">Подробнее</a>
-            <h3 class="card__title"><a href="/event/design-conf-spb/">Конференция интерьерного дизайна</a></h3>
+            <a class="card__media" href="/event/build-conf-spb/">Подробнее</a>
+            <h3 class="card__title"><a href="/event/build-conf-spb/">Конференция проектирования и строительства</a></h3>
+          </article>
+          <article class="card">
+            <a class="card__media" href="/event/interior-offtopic-spb/">Подробнее</a>
+            <h3 class="card__title"><a href="/event/interior-offtopic-spb/">Конференция интерьерного дизайна</a></h3>
           </article>
         </body></html>
         """
         res = extract_discovery_candidates(html, src)
+        self.assertEqual(res.rejected_b2c, 1)
         self.assertEqual(
             [c.url for c in res.candidates],
             [
                 "https://votkuda.ru/event/arch-forum-msk/",
-                "https://votkuda.ru/event/design-conf-spb/",
+                "https://votkuda.ru/event/build-conf-spb/",
             ],
         )
         self.assertEqual(res.candidates[0].title, "Московский архитектурный форум 2026")
         self.assertIn("ЦВЗ Манеж", res.candidates[0].snippet)
-        self.assertEqual(res.candidates[1].title, "Конференция интерьерного дизайна")
+        self.assertEqual(res.candidates[1].title, "Конференция проектирования и строительства")
 
     def test_age_tag_6plus_with_design_is_still_b2c_unless_strong_b2b(self) -> None:
         self.assertTrue(_is_obvious_b2c("Детский кружок дизайн и архитектура 6+"))
@@ -282,7 +305,7 @@ class TestPhase2SafePdfDownload(unittest.IsolatedAsyncioTestCase):
 
     async def test_fetch_pdf_bytes_safe_success_and_octet_stream(self) -> None:
         pdf_payload = _make_sample_pdf_bytes(
-            "Forum Brochure 2026: tariffs, speaker package, Early Bird 50000 rub."
+            "Forum Brochure 2026: tariffs, speaker package, Delegate 50000 rub."
         )
 
         def _handler(request: httpx.Request) -> httpx.Response:
@@ -452,7 +475,7 @@ class TestPhase2CrawlerAndTriage(unittest.IsolatedAsyncioTestCase):
         """
         pdf_bytes = _make_sample_pdf_bytes(
             "Commercial Proposal MosBuild 2026: architecture and construction forum.",
-            "Sponsor tariff package price: 300 000 RUB, Early Bird discount 15% before Dec 1.",
+            "Sponsor tariff package price: 300 000 RUB, VAT included.",
         )
 
         fetched_urls: list[str] = []
@@ -537,11 +560,18 @@ class TestPhase2CrawlerAndTriage(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(dossier.source_urls, ["https://www.architime.ru/activity/2026/arch_forum.htm"])
 
     async def test_crawler_digest_splits_h2_h3_filters_b2c_and_keeps_top3_b2b(self) -> None:
-        dm_src = next(s for s in CUSTOMER_SOURCES_REGISTRY if s.source_key == "design_mate")
+        dm_src = CustomerSourceConfig(
+            source_key="custom_digest_portal",
+            display_name="Кастомный HTML-дайджест",
+            catalog_urls=("https://design-mate.ru/read/go",),
+            adapter_type="html_digest",
+            b2b_filter_enabled=True,
+            is_builtin=False,
+        )
         candidate = DiscoveredCandidate(
             url="https://design-mate.ru/read/megapolis/events-november-2026",
             title="Дайджест событий ноября",
-            source_key="design_mate",
+            source_key="custom_digest_portal",
             is_digest=True,
         )
         digest_html = """
@@ -551,17 +581,17 @@ class TestPhase2CrawlerAndTriage(unittest.IsolatedAsyncioTestCase):
             <p>Подборка главных событий месяца.</p>
             <h2>Детский спектакль-сказка 6+</h2>
             <p>Веселое театральное представление 6+ для всей семьи в выходные.</p>
-            <h2>Форум интерьерного дизайна и архитектуры 2026</h2>
-            <p>Деловая программа для архитекторов и студий дизайна, тарифы участия от 25 000 руб.
-               <a href="https://interior-forum.ru/">Сайт форума</a>
+            <h2>Форум архитектуры и градостроительства 2026</h2>
+            <p>Деловая программа для архитекторов и проектных бюро, тарифы участия от 25 000 руб.
+               <a href="https://arch-urban-forum.ru/">Сайт форума</a>
             </p>
             <h2>Конференция девелоперов и урбанистов КРТ</h2>
             <p>Профессиональный конгресс по урбанистике, BIM и девелопменту в Москве.
                <a href="https://krt-conf.ru/">Регистрация</a>
             </p>
-            <h2>Выставка промышленного дизайна</h2>
-            <p>Профессиональная выставка предметов интерьера и материалов для дизайнеров.
-               <a href="https://promdesign-expo.ru/">Официальный сайт</a>
+            <h2>Выставка строительных технологий и фасадов</h2>
+            <p>Профессиональная выставка фасадных систем и материалов для застройщиков.
+               <a href="https://build-facade-expo.ru/">Официальный сайт</a>
             </p>
             <h2>Саммит строительных технологий и инженерии</h2>
             <p>Крупнейший B2B саммит по строительству, девелопменту, проектированию и тарифам спикеров.
@@ -709,7 +739,7 @@ class TestPhase2CrawlerAndTriage(unittest.IsolatedAsyncioTestCase):
             "<p>Тариф Делегат Стоимостью 55 000 руб.</p></main></body></html>"
         )
         pdf_bytes = _make_sample_pdf_bytes(
-            "Forum regulation and speaker tariffs: Speaker package 120 000 RUB, Early Bird discount."
+            "Forum regulation and speaker tariffs: Speaker package 120 000 RUB, VAT included."
         )
 
         async def _fake_fetch(url: str, **kwargs):
@@ -916,7 +946,9 @@ class TestPhase2IngestionGeoPastAndReadyProtection(unittest.IsolatedAsyncioTestC
                 raise EventRejectedError("rejected_past", "Дата окончания в прошлом")
             raise EventRejectedError("rejected_geo", "Бельгия вне РФ")
 
+        allow_triage = CandidateTriageDecision(is_b2b_target=True, is_russia_or_online=True, reason="ok")
         with (
+            patch.object(scraper_pkg, "triage_discovery_candidate", new=AsyncMock(return_value=allow_triage)),
             patch.object(
                 scraper_pkg,
                 "collect_event_dossier",
@@ -950,6 +982,10 @@ class TestPhase2IngestionGeoPastAndReadyProtection(unittest.IsolatedAsyncioTestC
 
     async def test_re_enrich_ready_event_never_downgrades_and_updates_last_scraped_at(self) -> None:
         old_ts = datetime.datetime(2026, 11, 1, 12, 0, tzinfo=datetime.UTC)
+        long_existing_reg = (
+            "## Регламент форума КРТ 2026\n"
+            + "Деловая программа, условия аккредитации делегатов, требования к спикерам и график сессий. " * 10
+        )
         existing_ready = Event(
             id=42,
             canonical_title="Строительный форум КРТ 2026",
@@ -960,15 +996,23 @@ class TestPhase2IngestionGeoPastAndReadyProtection(unittest.IsolatedAsyncioTestC
             start_date=datetime.date(2026, 12, 20),
             end_date=datetime.date(2026, 12, 21),
             summary=_valid_summary(),
-            full_regulation_markdown="Короткий старый текст.",  # < 600 символов, но ранее статус уже ready!
+            full_regulation_markdown=long_existing_reg,
             themes=["КРТ"],
             source_urls=["https://expomap.ru/expo/krt-2026/"],
             data_status="ready",
             is_active=True,
             last_scraped_at=old_ts,
         )
+        existing_priced_tariff = EventTariff(
+            id=401,
+            event_id=42,
+            tariff_name="Делегат",
+            participation_role="delegate",
+            base_price=55000.0,
+            is_vat_included=True,
+        )
 
-        # Повторный прогон принес обновление без тарифов и с коротким регламентом
+        # Повторный прогон принес обновление без новых тарифов и с коротким дополнением
         incoming_schema = EventIngestionSchema(
             canonical_title="Строительный форум КРТ 2026",
             event_format="forum",
@@ -984,9 +1028,10 @@ class TestPhase2IngestionGeoPastAndReadyProtection(unittest.IsolatedAsyncioTestC
             faq_cache=[],
         )
 
+        # 1. При наличии сохраненного тарифа с ценой и полного регламента статус остается ready
         session = AsyncMock()
         tariffs_res = MagicMock()
-        tariffs_res.scalar.return_value = 0  # Симулируем ситуацию, когда quality gate вернул бы needs_enrichment
+        tariffs_res.scalars.return_value.all.return_value = [existing_priced_tariff]
         session.execute = AsyncMock(return_value=tariffs_res)
 
         with (
@@ -1017,6 +1062,31 @@ class TestPhase2IngestionGeoPastAndReadyProtection(unittest.IsolatedAsyncioTestC
                 "https://krt-official.ru/tariffs",
             ],
         )
+
+        # 2. Политика v2: если у события нет ни одного тарифа с числовой ценой, статус строго needs_enrichment
+        empty_tariffs_res = MagicMock()
+        empty_tariffs_res.scalars.return_value.all.return_value = []
+        session_no_price = AsyncMock()
+        session_no_price.execute = AsyncMock(return_value=empty_tariffs_res)
+
+        with (
+            patch(
+                "app.services.scraper.ingestion._extract_structured_event_via_llm",
+                new=AsyncMock(return_value=incoming_schema),
+            ),
+            patch.object(scraper_pkg, "get_embedding", new=AsyncMock(return_value=[0.1] * 1024)),
+            patch.object(scraper_pkg, "find_duplicate_event", new=AsyncMock(return_value=existing_ready)),
+            patch.object(scraper_pkg, "invalidate_rag_cache", new=AsyncMock()),
+            patch("app.services.scraper.ingestion._sync_event_chunks", new=AsyncMock()),
+        ):
+            downgraded = await ingest_event_from_text(
+                session_no_price,
+                "Обновленный текст без цен",
+                source_url="https://expomap.ru/expo/krt-2026/",
+            )
+
+        self.assertEqual(downgraded.data_status, "needs_enrichment")
+        self.assertFalse(downgraded.is_active)
 
 
 class TestPhase2AuditCleanupFixes(unittest.IsolatedAsyncioTestCase):
@@ -1078,11 +1148,18 @@ class TestPhase2AuditCleanupFixes(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(dossier.source_urls, [candidate.url, "https://real-forum-site.ru/"])
 
     async def test_collect_event_dossiers_splits_digest_and_runs_2hop_per_section(self) -> None:
-        dm_src = next(s for s in CUSTOMER_SOURCES_REGISTRY if s.source_key == "design_mate")
+        dm_src = CustomerSourceConfig(
+            source_key="custom_digest_portal",
+            display_name="Кастомный HTML-дайджест",
+            catalog_urls=("https://design-mate.ru/read/go",),
+            adapter_type="html_digest",
+            b2b_filter_enabled=True,
+            is_builtin=False,
+        )
         candidate = DiscoveredCandidate(
             url="https://design-mate.ru/read/megapolis/digest-nov",
             title="Дайджест ноября",
-            source_key="design_mate",
+            source_key="custom_digest_portal",
             is_digest=True,
         )
         digest_html = """

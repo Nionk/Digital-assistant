@@ -3,6 +3,7 @@ import datetime
 import os
 import struct
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -65,7 +66,10 @@ def _make_mixed_pdf(page_texts: list[str]) -> bytes:
     for txt in page_texts:
         page = doc.new_page(width=595, height=842)
         if txt:
-            page.insert_textbox(fitz.Rect(40, 40, 555, 800), txt, fontsize=11)
+            if any(ord(ch) > 127 for ch in txt):
+                page.insert_htmlbox(fitz.Rect(40, 40, 555, 800), f"<p>{txt}</p>")
+            else:
+                page.insert_textbox(fitz.Rect(40, 40, 555, 800), txt, fontsize=11)
         else:
             page.draw_rect(fitz.Rect(40, 40, 300, 200), color=(0.1, 0.1, 0.1))
     data = doc.tobytes()
@@ -121,7 +125,7 @@ class TestPhase3ConfigAndProviderBuilder(unittest.TestCase):
             s_default = Settings(**base_kwargs)
             self.assertIsNone(s_default.VISION_OCR_MODEL)
             self.assertEqual(s_default.VISION_OCR_MAX_PAGES_AUTO, 3)
-            self.assertEqual(s_default.VISION_OCR_MAX_PAGES_MANUAL, 6)
+            self.assertEqual(s_default.VISION_OCR_MAX_PAGES_MANUAL, 10)
             self.assertEqual(s_default.VISION_OCR_MAX_PAGES_PER_RUN, 20)
             self.assertEqual(s_default.SCRAPER_MAX_PDF_BYTES, 15 * 1024 * 1024)
 
@@ -213,7 +217,7 @@ class TestPhase3PyMuPDFResizeAndBudgetGate(unittest.TestCase):
         # Текстовый PDF с обложкой-картинкой + явные цены и тарифы >= 600 симв. -> False
         pdf_txt_long = (
             "Официальный регламент архитектурного форума 2026 года. "
-            "Тариф Делегат — 45 000 руб. с НДС, Early Bird скидка до 15 ноября. "
+            "Тариф Делегат — 45 000 руб. с НДС, доступ ко всем деловым сессиям и нетворкингу. "
             + "Подробная программа деловых сессий и круглых столов. " * 15
         )
         self.assertGreaterEqual(len(pdf_txt_long), 600)
@@ -578,9 +582,8 @@ class TestPhase3CrawlerMonitoringAndManualImport(unittest.IsolatedAsyncioTestCas
             [
                 "",
                 (
-                    "Official Forum Program and Delegate Tariff Package: 45 000 RUB with VAT, "
-                    "Early Bird discount before December 1. "
-                    + "Detailed conference schedule and plenary sessions for urban development. " * 8
+                    "Официальная программа форума. Тариф Делегат — 45 000 руб. с НДС. "
+                    + "Подробное расписание пленарных сессий, круглых столов по урбанистике и строительству. " * 8
                 ),
             ]
         )
@@ -617,7 +620,12 @@ class TestPhase3CrawlerMonitoringAndManualImport(unittest.IsolatedAsyncioTestCas
 
         async def _override_session():
             mock_session = AsyncMock()
-            mock_session.scalar.return_value = 2
+            mock_session.add = MagicMock()
+            exec_empty = MagicMock()
+            exec_empty.scalars.return_value.all.return_value = []
+            exec_empty.scalar_one_or_none.return_value = None
+            mock_session.execute = AsyncMock(return_value=exec_empty)
+            mock_session.scalar = AsyncMock(return_value=2)
             yield mock_session
 
         app.dependency_overrides[get_async_session] = _override_session
@@ -633,6 +641,8 @@ class TestPhase3CrawlerMonitoringAndManualImport(unittest.IsolatedAsyncioTestCas
 
             ok_event = Event(id=77, canonical_title="Форум из PDF", data_status="ready")
             with (
+                tempfile.TemporaryDirectory() as tmp_pdf_dir,
+                patch.object(manager_module.settings, "PDF_STORAGE_DIR", tmp_pdf_dir),
                 patch.object(manager_module.settings, "SCRAPER_MAX_PDF_BYTES", 1024 * 1024),
                 patch.object(manager_module, "ingest_smart_event", new=AsyncMock(return_value=ok_event)),
             ):

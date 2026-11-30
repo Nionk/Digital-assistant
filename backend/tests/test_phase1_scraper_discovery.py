@@ -12,6 +12,7 @@ from app.models.models import Event, ScraperRun, ScraperSeenUrl, ScraperSource
 from app.services import scraper as scraper_pkg
 from app.services.scraper import (
     CUSTOMER_SOURCES_REGISTRY,
+    CandidateTriageDecision,
     CaptchaBlockedError,
     CustomerSourceConfig,
     DiscoveredCandidate,
@@ -27,6 +28,7 @@ from app.services.scraper import (
     validate_safe_public_url,
 )
 from app.services.scraper.fetcher import _fetch_raw_page_content, _fetch_via_jina_reader
+from app.services.scraper.sources import _passes_russia_online_geo
 
 _PUBLIC_ADDRINFO = [(2, 1, 6, "", ("93.184.216.34", 0))]
 
@@ -137,7 +139,11 @@ class TestPhase1ScraperModelsAndSeed(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(run_cols["rejected_geo"].default.arg, 0)
 
     def test_customer_source_config_from_orm_and_registry(self) -> None:
-        self.assertEqual(len(CUSTOMER_SOURCES_REGISTRY), 9)
+        self.assertEqual(len(CUSTOMER_SOURCES_REGISTRY), 5)
+        self.assertEqual(
+            {s.source_key for s in CUSTOMER_SOURCES_REGISTRY},
+            {"expomap_construction", "architime", "archi_ru", "helpinver", "votkuda"},
+        )
         helpinver_row = _make_source_row(
             next(s for s in CUSTOMER_SOURCES_REGISTRY if s.source_key == "helpinver")
         )
@@ -147,18 +153,18 @@ class TestPhase1ScraperModelsAndSeed(unittest.IsolatedAsyncioTestCase):
         self.assertIsInstance(cfg.required_cookies, tuple)
         self.assertEqual(cfg.catalog_url, "https://helpinver.com/events/")
         self.assertEqual(cfg.required_cookies, (("beget", "begetok"),))
+        self.assertTrue(cfg.b2b_filter_enabled)
 
-        archdialog = next(s for s in CUSTOMER_SOURCES_REGISTRY if s.source_key == "archdialog")
-        self.assertEqual(archdialog.adapter_type, "manual_only")
-        self.assertFalse(archdialog.is_enabled)
+        expomap = next(s for s in CUSTOMER_SOURCES_REGISTRY if s.source_key == "expomap_construction")
+        self.assertFalse(expomap.b2b_filter_enabled)
+
+        archi_ru = next(s for s in CUSTOMER_SOURCES_REGISTRY if s.source_key == "archi_ru")
+        self.assertTrue(archi_ru.use_jina_reader)
+        self.assertTrue(archi_ru.b2b_filter_enabled)
 
         votkuda = next(s for s in CUSTOMER_SOURCES_REGISTRY if s.source_key == "votkuda")
         self.assertTrue(votkuda.b2b_filter_enabled)
         self.assertEqual(votkuda.max_urls_per_run, 5)
-
-        archdaily = next(s for s in CUSTOMER_SOURCES_REGISTRY if s.source_key == "archdaily")
-        self.assertEqual(archdaily.adapter_type, "rss")
-        self.assertTrue(archdaily.russia_online_only)
 
     async def test_ensure_builtin_scraper_sources_idempotent_preserves_user_flags(self) -> None:
         custom_existing = ScraperSource(
@@ -173,8 +179,8 @@ class TestPhase1ScraperModelsAndSeed(unittest.IsolatedAsyncioTestCase):
         session = _mock_monitoring_session(source_rows=[custom_existing])
 
         rows = await ensure_builtin_scraper_sources(session)
-        self.assertEqual(len(rows), 9)
-        self.assertEqual(session.add.call_count, 8)
+        self.assertEqual(len(rows), 5)
+        self.assertEqual(session.add.call_count, 4)
         self.assertEqual(session.flush.await_count, 1)
 
         expomap_row = next(r for r in rows if r.source_key == "expomap_construction")
@@ -285,7 +291,18 @@ class TestPhase1DiscoveryAdapters(unittest.TestCase):
         )
 
     def test_design_mate_html_and_zen_rss(self) -> None:
-        src = next(s for s in CUSTOMER_SOURCES_REGISTRY if s.source_key == "design_mate")
+        src = CustomerSourceConfig(
+            source_key="custom_digest_portal",
+            display_name="Кастомный HTML/RSS-дайджест",
+            catalog_urls=("https://design-mate.ru/read/go", "https://design-mate.ru/zen"),
+            card_url_patterns=(
+                r"^https?://(?:www\.)?design-mate\.ru/go/[a-z0-9_\-]+/[a-z0-9_\-]+/?$",
+                r"^https?://(?:www\.)?design-mate\.ru/read/megapolis/[a-z0-9_\-]+/?$",
+            ),
+            adapter_type="html_digest",
+            b2b_filter_enabled=True,
+            is_builtin=False,
+        )
         html = """
         <html><body>
           <a href="/read/go">Все события</a>
@@ -351,20 +368,32 @@ class TestPhase1DiscoveryAdapters(unittest.TestCase):
             <h3><a href="/event/interier-design-summit/">Саммит дизайна и интерьера</a></h3>
             <p>Профессиональный B2B-саммит.</p>
           </article>
+          <article class="card">
+            <h3><a href="/event/arch-dev-summit/">Саммит архитектуры и девелопмента</a></h3>
+            <p>Профессиональный B2B-саммит для застройщиков и проектировщиков.</p>
+          </article>
         </body></html>
         """
         result = extract_discovery_candidates(html, src)
-        self.assertEqual(result.rejected_b2c, 2)
+        # Отсекаются 2 очевидных B2C + 1 непрофильный интерьерный саммит без строительно-архитектурных маркеров
+        self.assertEqual(result.rejected_b2c, 3)
         self.assertEqual(
             [c.url for c in result.candidates],
             [
                 "https://votkuda.ru/event/ekskursiya-forum-stroiteley/",
-                "https://votkuda.ru/event/interier-design-summit/",
+                "https://votkuda.ru/event/arch-dev-summit/",
             ],
         )
 
     def test_archdaily_rss_geo_filter_and_xxe_safety(self) -> None:
-        src = next(s for s in CUSTOMER_SOURCES_REGISTRY if s.source_key == "archdaily")
+        src = CustomerSourceConfig(
+            source_key="custom_global_rss",
+            display_name="Глобальный RSS-каталог",
+            catalog_urls=("https://www.archdaily.com/rss",),
+            adapter_type="rss",
+            russia_online_only=True,
+            is_builtin=False,
+        )
         rss_xml = """<?xml version="1.0" encoding="utf-8"?>
         <!DOCTYPE rss [
           <!ENTITY xxe SYSTEM "file:///etc/passwd">
@@ -399,12 +428,32 @@ class TestPhase1DiscoveryAdapters(unittest.TestCase):
         </rss>
         """
         result = extract_discovery_candidates(rss_xml, src)
-        self.assertEqual(result.rejected_geo, 3)
+        self.assertEqual(result.rejected_geo, 2)
         self.assertEqual(
             [c.url for c in result.candidates],
             [
                 "https://www.archdaily.com/101003/moscow-urban-forum-2026",
+                "https://www.archdaily.com/101004/global-online-architecture-conference",
             ],
+        )
+        # XXE-сущность не раскрывается (resolve_entities=False)
+        self.assertNotIn("root:", result.candidates[1].snippet)
+        # При allow_global_online=False глобальный онлайн отклоняется, РФ проходит
+        self.assertFalse(
+            _passes_russia_online_geo(
+                "Global Online Architecture Conference 2026",
+                "Virtual webinar for architects",
+                "Online",
+                allow_global_online=False,
+            )
+        )
+        self.assertTrue(
+            _passes_russia_online_geo(
+                "Moscow Urban Forum 2026",
+                "Conference in Moscow, Russia",
+                "Russia",
+                allow_global_online=False,
+            )
         )
 
     def test_auto_extractor_without_regex_filters_boilerplate_and_pagination(self) -> None:
@@ -527,7 +576,15 @@ class TestPhase1FetcherAndCaptchaFallback(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(mock_client.get.await_count, 0)
 
     async def test_http_catalog_scraper_merges_multiple_catalog_urls(self) -> None:
-        src = next(s for s in CUSTOMER_SOURCES_REGISTRY if s.source_key == "design_mate")
+        src = CustomerSourceConfig(
+            source_key="custom_multi_catalog",
+            display_name="Мультикаталог HTML + Atom",
+            catalog_urls=("https://design-mate.ru/read/go", "https://design-mate.ru/zen"),
+            card_url_patterns=(r"^https?://(?:www\.)?design-mate\.ru/go/[a-z0-9_\-]+/[a-z0-9_\-]+/?$",),
+            adapter_type="html_digest",
+            b2b_filter_enabled=True,
+            is_builtin=False,
+        )
 
         async def _fake_fetch(url: str, **kwargs):
             if url.endswith("/read/go"):
@@ -570,18 +627,26 @@ class TestPhase1MonitoringDryRunAndSeenUrls(unittest.IsolatedAsyncioTestCase):
     async def test_dry_run_makes_zero_llm_embedding_and_db_writes(self) -> None:
         architime_cfg = next(s for s in CUSTOMER_SOURCES_REGISTRY if s.source_key == "architime")
         votkuda_cfg = next(s for s in CUSTOMER_SOURCES_REGISTRY if s.source_key == "votkuda")
-        archdialog_cfg = next(s for s in CUSTOMER_SOURCES_REGISTRY if s.source_key == "archdialog")
-        disabled_cfg = CustomerSourceConfig(
-            source_key="expomap_design",
-            display_name="Expomap — Дизайн",
-            catalog_urls=("https://expomap.ru/expo/theme/mebel-inter-er-dekor/country/russia/",),
+        manual_only_cfg = CustomerSourceConfig(
+            source_key="custom_manual_portal",
+            display_name="Ручной портал",
+            catalog_urls=("https://manual-portal.example.ru/events/",),
+            adapter_type="manual_only",
             is_enabled=False,
+            is_builtin=False,
+        )
+        disabled_cfg = CustomerSourceConfig(
+            source_key="custom_disabled_portal",
+            display_name="Отключенная площадка",
+            catalog_urls=("https://disabled-portal.example.ru/events/",),
+            is_enabled=False,
+            is_builtin=False,
         )
 
         source_rows = [
             _make_source_row(architime_cfg, 1),
             _make_source_row(votkuda_cfg, 2),
-            _make_source_row(archdialog_cfg, 3),
+            _make_source_row(manual_only_cfg, 3),
             _make_source_row(disabled_cfg, 4),
         ]
 
@@ -717,9 +782,21 @@ class TestPhase1MonitoringDryRunAndSeenUrls(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(session.commit.await_count, 0)
 
     async def test_manual_only_source_raises_value_error(self) -> None:
-        session = _mock_monitoring_session()
+        manual_cfg = CustomerSourceConfig(
+            source_key="custom_manual_only",
+            display_name="Ручной источник",
+            catalog_urls=("https://manual.example.ru/events/",),
+            adapter_type="manual_only",
+            is_enabled=False,
+            is_builtin=False,
+        )
+        source_rows = [
+            *(_make_source_row(c, i + 1) for i, c in enumerate(CUSTOMER_SOURCES_REGISTRY)),
+            _make_source_row(manual_cfg, 99),
+        ]
+        session = _mock_monitoring_session(source_rows=source_rows)
         with self.assertRaises(ValueError) as ctx:
-            await run_customer_sources_monitoring(session, source_key="archdialog", dry_run=True)
+            await run_customer_sources_monitoring(session, source_key="custom_manual_only", dry_run=True)
         self.assertIn("ручного Умного импорта", str(ctx.exception))
 
     async def test_non_dry_run_updates_seen_urls_and_increments_recheck_attempts(self) -> None:
@@ -765,8 +842,10 @@ class TestPhase1MonitoringDryRunAndSeenUrls(unittest.IsolatedAsyncioTestCase):
                 ]
 
         fake_ev_ready = Event(id=88, canonical_title="Форум Готовый", data_status="ready")
+        allow_triage = CandidateTriageDecision(is_b2b_target=True, is_russia_or_online=True, reason="ok")
 
         with (
+            patch.object(scraper_pkg, "triage_discovery_candidate", new=AsyncMock(return_value=allow_triage)),
             patch.object(scraper_pkg, "fetch_url_dossier_text", new=AsyncMock(return_value="Досье")),
             patch.object(scraper_pkg, "ingest_event_from_text", new=AsyncMock(return_value=fake_ev_ready)),
         ):

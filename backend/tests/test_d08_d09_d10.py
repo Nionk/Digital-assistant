@@ -146,26 +146,20 @@ class TestD08D09D10Suite(unittest.IsolatedAsyncioTestCase):
                 tariff_name="Пакет Спикер",
                 participation_role="speaker",
                 base_price=160000.0,
-                early_bird_price=135000.0,
-                early_bird_deadline=today + datetime.timedelta(days=2),
                 included_benefits="Выступление 15 мин, 2 билета делегата, пост-релиз.",
             )
             t12 = EventTariff(
                 event_id=ev1.id,
-                tariff_name="Делегат Стандарт",
+                tariff_name="Посетитель Стандарт",
                 participation_role="delegate",
                 base_price=60000.0,
-                early_bird_price=45000.0,
-                early_bird_deadline=today + datetime.timedelta(days=2),
                 included_benefits="Участие в зале, кофе-брейк.",
             )
             t21 = EventTariff(
                 event_id=ev2.id,
-                tariff_name="Делегат VIP",
+                tariff_name="Посетитель VIP",
                 participation_role="delegate",
                 base_price=90000.0,
-                early_bird_price=75000.0,
-                early_bird_deadline=today + datetime.timedelta(days=12),
                 included_benefits="Доступ к закрытому завтраку.",
             )
             s.add_all([t11, t12, t21])
@@ -395,14 +389,15 @@ class TestD08D09D10Suite(unittest.IsolatedAsyncioTestCase):
 
     async def test_04_manager_publish_validation_and_pricing(self):
         """
-        Проверка D-08 на реальной БД:
-        - GET /api/manager/clients возвращает клиентов и горящие дедлайны из БД;
+        Проверка D-08 на реальной БД (контракт v2 без Early Bird):
+        - GET /api/manager/clients возвращает клиентов (без burning_deadlines);
         - PUT /api/manager/selections/{id}/publish отклоняет чужой тариф (400);
-        - Успешно публикует валидный пакет, удаляя черновые альтернативы и рассчитывая Early Bird экономию.
+        - Успешно публикует валидный пакет, удаляя черновые альтернативы и рассчитывая итоговую сумму.
         """
         dash_resp = await self.client.get("/api/manager/clients", headers=self.auth_headers)
         self.assertEqual(dash_resp.status_code, 200)
-        self.assertGreaterEqual(len(dash_resp.json()["burning_deadlines"]), 1)
+        self.assertIn("clients", dash_resp.json())
+        self.assertNotIn("burning_deadlines", dash_resp.json())
 
         catalog_resp = await self.client.get("/api/manager/events", headers=self.auth_headers)
         self.assertEqual(catalog_resp.status_code, 200)
@@ -416,7 +411,6 @@ class TestD08D09D10Suite(unittest.IsolatedAsyncioTestCase):
             f"/api/manager/selections/{self.sel_draft_id}/publish",
             headers=self.auth_headers,
             json={
-                "selected_bundle_group": 1,
                 "final_items": [{"event_id": self.ev1_id, "tariff_id": self.t21_id, "ai_rationale": "Неверный тариф"}],
                 "final_pitch_text": "Текст КП",
             },
@@ -429,10 +423,9 @@ class TestD08D09D10Suite(unittest.IsolatedAsyncioTestCase):
             f"/api/manager/selections/{self.sel_draft_id}/publish",
             headers=self.auth_headers,
             json={
-                "selected_bundle_group": 1,
                 "final_items": [
                     {"event_id": self.ev1_id, "tariff_id": self.t11_id, "ai_rationale": "Спикер КРТ"},
-                    {"event_id": self.ev2_id, "tariff_id": self.t21_id, "ai_rationale": "Делегат СПб"},
+                    {"event_id": self.ev2_id, "tariff_id": self.t21_id, "ai_rationale": "Посетитель СПб"},
                 ],
                 "final_pitch_text": "Финальное согласованное КП",
             },
@@ -440,9 +433,9 @@ class TestD08D09D10Suite(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ok_resp.status_code, 200, ok_resp.text)
         pub_data = ok_resp.json()
         self.assertEqual(pub_data["status"], "published")
-        # 135 000 + 75 000 = 210 000 ₽; экономия (160к-135к) + (90к-75к) = 40 000 ₽
-        self.assertEqual(pub_data["total_package_price"], 210000.0)
-        self.assertEqual(pub_data["total_package_savings"], 40000.0)
+        # 160 000 + 90 000 = 250 000 ₽
+        self.assertEqual(pub_data["total_package_price"], 250000.0)
+        self.assertNotIn("total_package_savings", pub_data)
 
     async def test_05_public_showcase_idor_reactions_and_manager_reply(self):
         """
@@ -459,6 +452,8 @@ class TestD08D09D10Suite(unittest.IsolatedAsyncioTestCase):
         show_data = show_resp.json()
         self.assertEqual(show_data["company_name"], "ГК «Пионер»")
         self.assertEqual(show_data["total_events_count"], 2)
+        self.assertEqual(show_data["total_price"], 250000.0)
+        self.assertEqual(len(show_data["faq_quick_chips"]), 4)
 
         # Попытка IDOR: item_draft_id принадлежит другой подборке
         idor_resp = await self.client.post(

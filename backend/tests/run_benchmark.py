@@ -28,8 +28,6 @@ logger = logging.getLogger("benchmark")
 
 from dataclasses import dataclass, field
 
-from sqlalchemy import delete, func, select
-
 from app.core.config import settings
 from app.core.database import async_session_maker, engine
 from app.models.models import ChatMessage, Event, LLMCache, SelectionItem
@@ -53,6 +51,7 @@ from app.services.rag import (
     _is_quote_grounded,
     ask_regulation_question,
 )
+from sqlalchemy import delete, func, select
 
 
 @dataclass
@@ -384,12 +383,12 @@ async def benchmark_block_1(
     )
     e2e_total_s = time.perf_counter() - t0
     results["e2e_total_s"] = e2e_total_s
-    results["e2e_variants_count"] = len(match_out.bundle_variants)
-    results["e2e_bonus_count"] = len(match_out.bonus_on_request_items)
+    results["e2e_primary_count"] = len(match_out.primary_bundle.items) if match_out.primary_bundle else 0
+    results["e2e_alternatives_count"] = len(match_out.alternative_items)
     results["e2e_pitch_len"] = len(match_out.generated_pitch_text)
 
     print(f"  => Итоговый тайминг сквозного подбора: {e2e_total_s:.2f}с")
-    print(f"     Сформировано вариантов: {results['e2e_variants_count']}, бонусных: {results['e2e_bonus_count']}, длина КП: {results['e2e_pitch_len']} симв.")
+    print(f"     Сформировано в базовом пакете: {results['e2e_primary_count']}, альтернатив: {results['e2e_alternatives_count']}, длина КП: {results['e2e_pitch_len']} симв.")
 
     return results
 
@@ -613,12 +612,12 @@ async def benchmark_block_2(session) -> dict[str, Any]:
             themes_keywords=["строительство"],
             semantic_search_query="строительство",
         )
-        variants, _ = build_bundles(all_cands, test_p)
-        for var in variants:
+        primary, _ = build_bundles(all_cands, test_p)
+        if primary is not None:
             total_evaluated_bundles += 1
-            if var.total_actual_price <= b:
+            if primary.total_price <= b:
                 strict_ok_count += 1
-            elif var.total_actual_price <= b * 1.10:
+            elif primary.total_price <= b * 1.10:
                 tolerance_ok_count += 1
             else:
                 violation_count += 1
@@ -673,14 +672,13 @@ async def benchmark_block_2(session) -> dict[str, Any]:
         tariff_id=1,
         tariff_name="Стандарт",
         participation_role="delegate",
-        actual_price=100000.0,
-        base_price=100000.0,
+        price=100000.0,
     )
 
-    cand_m = ScoredEventCandidate(event=e_moscow, rrf_score=0.03, all_tariffs=[t_dummy], priced_tariffs=[t_dummy], on_request_tariffs=[])
-    cand_n = ScoredEventCandidate(event=e_novosib, rrf_score=0.03, all_tariffs=[t_dummy], priced_tariffs=[t_dummy], on_request_tariffs=[])
-    cand_on = ScoredEventCandidate(event=e_online, rrf_score=0.03, all_tariffs=[t_dummy], priced_tariffs=[t_dummy], on_request_tariffs=[])
-    cand_lat = ScoredEventCandidate(event=e_later, rrf_score=0.03, all_tariffs=[t_dummy], priced_tariffs=[t_dummy], on_request_tariffs=[])
+    cand_m = ScoredEventCandidate(event=e_moscow, rrf_score=0.03, all_tariffs=[t_dummy], priced_tariffs=[t_dummy])
+    cand_n = ScoredEventCandidate(event=e_novosib, rrf_score=0.03, all_tariffs=[t_dummy], priced_tariffs=[t_dummy])
+    cand_on = ScoredEventCandidate(event=e_online, rrf_score=0.03, all_tariffs=[t_dummy], priced_tariffs=[t_dummy])
+    cand_lat = ScoredEventCandidate(event=e_later, rrf_score=0.03, all_tariffs=[t_dummy], priced_tariffs=[t_dummy])
 
     # 1. Direct collision check
     collision_offline = has_offline_date_conflict((cand_m, cand_n))
@@ -867,7 +865,7 @@ def format_markdown_report(b1: dict[str, Any], b2: dict[str, Any], b3: dict[str,
 | **2** | **PostgreSQL RRF Search Latency** | Гибридный поиск pgvector (HNSW) + FTS (GIN), 20 запросов | Среднее < 100 мс | **{b1['rrf_mean_ms']:.1f} мс** (p50: {b1['rrf_p50_ms']:.1f} мс, p95: {b1['rrf_p95_ms']:.1f} мс) | 🟢 PASS |
 | **3** | **Knapsack Combinatorics Latency** | Сборка троек (K=3) из 15 кандидатов на чистом Python | < 15.0 мс | **{b1['knapsack_p50_ms']:.2f} мс** (p95: {b1['knapsack_p95_ms']:.2f} мс, max: {b1['knapsack_max_ms']:.2f} мс) | 🟢 PASS |
 | **4** | **RAG Latency (Холодный vs Кэш)** | Запрос к регламенту: LLM Context Stuffing vs SHA-256 кэш | Кэш < 50 мс, Ускорение > 50x | **LLM: {b1['rag_cold_s']:.2f} с** vs **Кэш: {b1['rag_hot_p50_ms']:.2f} мс** (ускорение **x{b1['rag_speedup']:.0f}**) | 🟢 PASS |
-| **5** | **End-to-End Match Pipeline** | Полный цикл `/match`: заметка → RRF → Knapsack → КП | < 30.0 с на клиентский лид | **{b1['e2e_total_s']:.2f} с** ({b1['e2e_variants_count']} варианта + {b1['e2e_bonus_count']} бонуса) | 🟢 PASS |
+| **5** | **End-to-End Match Pipeline** | Полный цикл `/match`: заметка → RRF → Knapsack → КП | < 30.0 с на клиентский лид | **{b1['e2e_total_s']:.2f} с** ({b1['e2e_primary_count']} в пакете + {b1['e2e_alternatives_count']} альтернатив) | 🟢 PASS |
 | **6a** | **NER Extraction Precision (LLM)** | Извлечение параметров через `extract_client_profile` (15 конспектов) | Точность > 90% | **{b2['ner_overall_acc']:.1f}%** (Бюджет: {b2['ner_budget_acc']:.0f}%, Города: {b2['ner_cities_acc']:.0f}%, Роли: {b2['ner_speaker_acc']:.0f}%) | 🟢 PASS |
 | **6b** | **NER Extraction Precision (Heuristic)** | Детерминированный фолбэк `extract_profile_heuristic` (15 конспектов) | Точность > 85% | **{b2['ner_heur_overall_acc']:.1f}%** (Бюджет: {b2['ner_heur_budget_acc']:.0f}%, Города: {b2['ner_heur_cities_acc']:.0f}%, Роли: {b2['ner_heur_speaker_acc']:.0f}%) | 🟢 PASS |
 | **7** | **100% Budget Limit Adherence** | 20 тестов ограничений бюджета (120k – 800k ₽) | 0% превышений лимита (+10%) | **{b2['budget_tolerance_rate']:.1f}% соблюдение** (0.0% нарушений) | 🟢 PASS |
@@ -883,7 +881,7 @@ def format_markdown_report(b1: dict[str, Any], b2: dict[str, Any], b3: dict[str,
    Обращение к облачной LLM по полному регламенту занимает в среднем **~{b1['rag_cold_s']:.1f} с**. Однако повторные и типовые вопросы из базы FAQ обслуживаются за **{b1['rag_hot_p50_ms']:.1f} мс** благодаря SHA-256 хэшированию в PostgreSQL (`llm_cache`), обеспечивая ускорение в **x{b1['rag_speedup']:.0f} раз**.
 
 2. **Высокая скорость численных алгоритмов (Knapsack):**
-   Комбинаторный подбор оптимальных троек из пула кандидатов с учетом календаря, ролей участия и скидок *Early Bird* выполняется за **{b1['knapsack_p50_ms']:.2f} мс** на чистом Python, что гарантирует мгновенную отдачу при ручных корректировках в UI менеджера.
+   Комбинаторный подбор оптимальных троек из пула кандидатов с учетом календаря, ролей участия и приоритета платных тарифов над бесплатными выполняется за **{b1['knapsack_p50_ms']:.2f} мс** на чистом Python, что гарантирует мгновенную отдачу при ручных корректировках в UI менеджера.
 
 3. **Гарантия соблюдения финансовых ограничений (100% Budget Adherence):**
    Алгоритм показал **{b2['budget_tolerance_rate']:.1f}%** строгое соблюдение бюджета заказчика при переборе 20 различных финансовых рамок. Превышений сверх допустимого порога (+10%) не зафиксировано ни в одном сценарии.
