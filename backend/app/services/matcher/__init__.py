@@ -14,7 +14,7 @@ from app.services.matcher.candidates import (
     get_scored_candidates,
 )
 from app.services.matcher.pipeline import (
-    _format_bundle_variants_out as _format_bundle_variants_out,
+    _format_primary_bundle_out as _format_primary_bundle_out,
 )
 from app.services.matcher.pipeline import (
     _load_and_update_client_profile as _load_and_update_client_profile,

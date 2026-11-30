@@ -3,18 +3,14 @@ import asyncio
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.models import Client, Event, Selection, SelectionItem
+from app.models.models import Client, Selection, SelectionItem
 from app.schemas.manager import (
     BundleEventItemOut,
-    BundleVariantOut,
     ClientQueryExtracted,
     MatchRequestIn,
     MatchResponseOut,
+    PrimaryBundleOut,
     TariffOptionOut,
-)
-from app.services.matcher.pitch import (
-    _collect_unique_events_for_pitch,
-    build_default_rationale,
 )
 from app.services.matcher.types import (
     EvaluatedCombo,
@@ -24,14 +20,28 @@ from app.services.matcher.types import (
 )
 
 
+def _format_events_count_word(count: int) -> str:
+    """Склоняет слово 'мероприятие' для заголовка пакета."""
+    mod100 = count % 100
+    mod10 = count % 10
+    if 11 <= mod100 <= 14:
+        return "мероприятий"
+    if mod10 == 1:
+        return "мероприятие"
+    if 2 <= mod10 <= 4:
+        return "мероприятия"
+    return "мероприятий"
+
+
 def _to_bundle_event_item(
     cand: ScoredEventCandidate,
     recommended_tariff: TariffOptionOut,
     rationale: str,
 ) -> BundleEventItemOut:
-    """Собирает выходную карточку BundleEventItemOut со строгой нормализацией типов."""
+    """Собирает выходную карточку BundleEventItemOut со строгой нормализацией типов и только известными ценами."""
     ev = cand.event
     primary_url = str(ev.source_urls[0]) if (ev.source_urls and len(ev.source_urls) > 0) else None
+    priced_available = [t for t in cand.priced_tariffs if t.price is not None]
     return BundleEventItemOut(
         event_id=ev.id,
         canonical_title=ev.canonical_title,
@@ -43,7 +53,7 @@ def _to_bundle_event_item(
         end_date=ev.end_date,
         themes=list(ev.themes or []),
         recommended_tariff=recommended_tariff,
-        available_tariffs=cand.all_tariffs,
+        available_tariffs=priced_available,
         ai_rationale=rationale,
         website_url=primary_url,
         data_status=_normalize_data_status(ev.data_status),
@@ -51,58 +61,35 @@ def _to_bundle_event_item(
     )
 
 
-def _format_bundle_variants_out(
-    evaluated_variants: list[EvaluatedCombo],
+def _format_primary_bundle_out(
+    primary_combo: EvaluatedCombo | None,
     rationales_map: dict[int, str],
-    unique_events_info: dict[int, tuple[Event, TariffOptionOut]] | None = None,
-    profile: ClientQueryExtracted | None = None,
-) -> list[BundleVariantOut]:
-    """Преобразует оцененные комбинации EvaluatedCombo в выходные схемы BundleVariantOut."""
-    bundle_variants_out: list[BundleVariantOut] = []
-    for idx, ev_var in enumerate(evaluated_variants, start=1):
-        items_out = []
-        for cand, tar in zip(ev_var.candidates, ev_var.chosen_tariffs):
-            if unique_events_info and profile and cand.event.id in unique_events_info:
-                ref_tariff = unique_events_info[cand.event.id][1]
-                if tar.participation_role == ref_tariff.participation_role:
-                    rationale = rationales_map.get(cand.event.id, "")
-                else:
-                    rationale = build_default_rationale(cand.event, tar, profile)
-            else:
-                rationale = rationales_map.get(cand.event.id, "")
-            items_out.append(
-                _to_bundle_event_item(
-                    cand=cand,
-                    recommended_tariff=tar,
-                    rationale=rationale,
-                )
-            )
-        if idx == 1:
-            title = (
-                "Вариант 1: Максимальное совпадение по темам (требует согласования бюджета)"
-                if ev_var.is_over_budget_tolerance
-                else f"Вариант 1: Максимальный охват тем ({len(items_out)} события)"
-            )
-        else:
-            title = (
-                f"Вариант 2: Альтернативный состав ({len(items_out)} события, требует согласования бюджета)"
-                if ev_var.is_over_budget_tolerance
-                else f"Вариант 2: Оптимальный по экономии бюджета ({len(items_out)} события)"
-            )
+) -> PrimaryBundleOut | None:
+    """Преобразует оцененную комбинацию EvaluatedCombo в выходную схему PrimaryBundleOut."""
+    if primary_combo is None:
+        return None
 
-        bundle_variants_out.append(
-            BundleVariantOut(
-                bundle_group=idx,
-                bundle_title=title,
-                items=items_out,
-                total_actual_price=ev_var.total_actual_price,
-                total_base_price=ev_var.total_base_price,
-                total_savings=ev_var.total_savings,
-                earliest_deadline=ev_var.earliest_deadline,
-                is_over_budget_tolerance=ev_var.is_over_budget_tolerance,
-            )
+    items_out = [
+        _to_bundle_event_item(
+            cand=cand,
+            recommended_tariff=tar,
+            rationale=rationales_map.get(cand.event.id, ""),
         )
-    return bundle_variants_out
+        for cand, tar in zip(primary_combo.candidates, primary_combo.chosen_tariffs)
+    ]
+    count = len(items_out)
+    word = _format_events_count_word(count)
+    title = (
+        f"Рекомендованный пакет ({count} {word}, требует согласования бюджета)"
+        if primary_combo.is_over_budget_tolerance
+        else f"Рекомендованный пакет ({count} {word})"
+    )
+    return PrimaryBundleOut(
+        bundle_title=title,
+        items=items_out,
+        total_price=primary_combo.total_price,
+        is_over_budget_tolerance=primary_combo.is_over_budget_tolerance,
+    )
 
 
 async def _persist_draft_selection(
@@ -110,9 +97,14 @@ async def _persist_draft_selection(
     client_id: int,
     pitch_text: str,
     budget_limit: float,
-    bundle_variants_out: list[BundleVariantOut],
+    primary_bundle_out: PrimaryBundleOut | None,
+    alternative_items_out: list[BundleEventItemOut],
 ) -> int:
-    """Удаляет устаревшие черновики клиента и атомарно сохраняет новый черновик подборки."""
+    """
+    Удаляет устаревшие черновики клиента и атомарно сохраняет новый черновик подборки:
+    - primary_bundle.items -> bundle_group = 1
+    - alternative_items -> bundle_group = 2
+    """
     await session.execute(
         delete(Selection).where(
             Selection.client_id == client_id,
@@ -129,18 +121,29 @@ async def _persist_draft_selection(
     await session.flush()
     selection_id = new_selection.id
 
-    for variant in bundle_variants_out:
-        for item in variant.items:
+    if primary_bundle_out is not None:
+        for item in primary_bundle_out.items:
             session.add(
                 SelectionItem(
                     selection_id=selection_id,
                     event_id=item.event_id,
                     recommended_tariff_id=item.recommended_tariff.tariff_id,
-                    bundle_group=variant.bundle_group,
+                    bundle_group=1,
                     ai_rationale=item.ai_rationale,
                     client_reaction="pending",
                 )
             )
+    for item in alternative_items_out:
+        session.add(
+            SelectionItem(
+                selection_id=selection_id,
+                event_id=item.event_id,
+                recommended_tariff_id=item.recommended_tariff.tariff_id,
+                bundle_group=2,
+                ai_rationale=item.ai_rationale,
+                client_reaction="pending",
+            )
+        )
     await session.commit()
     return selection_id
 
@@ -175,7 +178,7 @@ async def run_client_matching_pipeline(
     payload: MatchRequestIn,
 ) -> MatchResponseOut:
     """
-    Полный цикл Задачи D-07 + сохранение черновика подборки в БД.
+    Полный цикл подбора базового пакета и дополнительных предложений + сохранение черновика в БД.
     Выбрасывает LookupError, если клиент с указанным client_id отсутствует в БД.
     """
     import app.services.matcher as matcher_pkg
@@ -184,7 +187,7 @@ async def run_client_matching_pipeline(
     candidates = await matcher_pkg.get_scored_candidates(
         session, extracted_profile, matcher_pkg.today_local()
     )
-    evaluated_variants, bonus_pairs = await asyncio.to_thread(
+    primary_combo, alternative_pairs = await asyncio.to_thread(
         matcher_pkg.build_bundles, candidates, extracted_profile
     )
 
@@ -192,26 +195,28 @@ async def run_client_matching_pipeline(
         client_name=client_obj.company_name,
         raw_notes=payload.raw_manager_notes,
         profile=extracted_profile,
-        selected_variants=evaluated_variants,
-        bonus_pairs=bonus_pairs,
+        primary_combo=primary_combo,
+        alternative_pairs=alternative_pairs,
     )
-    unique_events_info = _collect_unique_events_for_pitch(evaluated_variants, bonus_pairs)
-    bundle_variants_out = _format_bundle_variants_out(
-        evaluated_variants, rationales_map, unique_events_info, extracted_profile
-    )
-    bonus_items_out = [
+    primary_bundle_out = _format_primary_bundle_out(primary_combo, rationales_map)
+    alternative_items_out = [
         _to_bundle_event_item(cand, tar, rationales_map.get(cand.event.id, ""))
-        for cand, tar in bonus_pairs
+        for cand, tar in alternative_pairs
     ]
     selection_id = await _persist_draft_selection(
-        session, client_obj.id, pitch_text, extracted_profile.total_budget_max, bundle_variants_out
+        session,
+        client_obj.id,
+        pitch_text,
+        extracted_profile.total_budget_max,
+        primary_bundle_out,
+        alternative_items_out,
     )
 
     return MatchResponseOut(
         selection_id=selection_id,
         client_id=client_id,
         extracted_profile=extracted_profile,
-        bundle_variants=bundle_variants_out,
-        bonus_on_request_items=bonus_items_out,
+        primary_bundle=primary_bundle_out,
+        alternative_items=alternative_items_out,
         generated_pitch_text=pitch_text,
     )

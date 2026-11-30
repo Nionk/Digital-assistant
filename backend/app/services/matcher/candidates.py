@@ -78,8 +78,9 @@ def _build_sql_filter_conditions(
     has_query_vec: bool = True,
 ) -> list[ColumnElement[bool]]:
     """
-    Формирует список предикатов SQL WHERE для гибридного RRF-поиска (artifact.md раздел 10.3).
-    Строго проверяет Quality Gate (data_status == 'ready'), локацию, даты и актуальную цену Early Bird через CASE.
+    Формирует список предикатов SQL WHERE для гибридного RRF-поиска.
+    Строго проверяет Quality Gate (data_status == 'ready'), локацию, даты и наличие тарифа
+    с известной ценой (base_price IS NOT NULL AND base_price <= max_price).
     """
     conditions: list[ColumnElement[bool]] = [
         Event.is_active.is_(True),
@@ -104,25 +105,12 @@ def _build_sql_filter_conditions(
         conditions.append(Event.is_online.is_(False))
 
     max_price = budget_ceiling if budget_ceiling is not None else profile.total_budget_max
-    effective_price_expr = case(
-        (
-            and_(
-                EventTariff.early_bird_deadline.is_not(None),
-                EventTariff.early_bird_deadline >= today,
-                EventTariff.early_bird_price.is_not(None),
-            ),
-            EventTariff.early_bird_price,
-        ),
-        else_=EventTariff.base_price,
-    )
     tariff_exists_stmt = exists(
         select(1).where(
             and_(
                 EventTariff.event_id == Event.id,
-                or_(
-                    EventTariff.base_price.is_(None),
-                    effective_price_expr <= max_price,
-                ),
+                EventTariff.base_price.is_not(None),
+                EventTariff.base_price <= max_price,
             )
         )
     )
@@ -137,7 +125,7 @@ async def fetch_hybrid_rrf_candidates(
     fts_query_str: str,
     today: datetime.date,
     *,
-    limit: int = 15,
+    limit: int = 20,
     enforce_dates: bool = True,
     budget_ceiling: float | None = None,
 ) -> list[tuple[Event, float]]:
@@ -319,7 +307,6 @@ def _calculate_domain_bonus(ev: Event, profile: ClientQueryExtracted) -> float:
 async def _load_tariffs_by_event(
     session: AsyncSession,
     event_ids: list[int],
-    today: datetime.date,
 ) -> dict[int, list[TariffOptionOut]]:
     """Загружает все тарифы выбранных мероприятий одним плоским SQL-запросом."""
     tariffs_stmt = (
@@ -330,7 +317,7 @@ async def _load_tariffs_by_event(
     tariffs_res = await session.execute(tariffs_stmt)
     tariffs_by_event: dict[int, list[TariffOptionOut]] = defaultdict(list)
     for t_orm in tariffs_res.scalars().all():
-        tariffs_by_event[t_orm.event_id].append(build_tariff_option(t_orm, today))
+        tariffs_by_event[t_orm.event_id].append(build_tariff_option(t_orm))
     return tariffs_by_event
 
 
@@ -358,7 +345,7 @@ async def _fetch_filtered_events_map(
 ) -> dict[int, tuple[Event, float, bool]]:
     """
     Выполняет каскадный гибридный RRF-поиск в PostgreSQL:
-    1) Топ-15 строго в пределах бюджета и дат;
+    1) Топ-20 строго в пределах бюджета и дат;
     2) При нехватке кандидатов (< K) — добор в пределах +10% допуска бюджета;
     3) При нехватке кандидатов (< K) — добор с ослаблением дат при сохранении географии.
     """
@@ -371,7 +358,7 @@ async def _fetch_filtered_events_map(
         query_vec,
         fts_query_str,
         today,
-        limit=15,
+        limit=20,
         enforce_dates=True,
         budget_ceiling=profile.total_budget_max,
     )
@@ -393,12 +380,12 @@ async def _fetch_filtered_events_map(
         query_vec,
         fts_query_str,
         today,
-        limit=15,
+        limit=20,
         enforce_dates=True,
         budget_ceiling=tolerance_ceiling,
     )
     for ev, score in tolerance_rows:
-        if ev.id not in events_map and len(events_map) < 15:
+        if ev.id not in events_map and len(events_map) < 20:
             events_map[ev.id] = (
                 ev,
                 score + _calculate_domain_bonus(ev, profile),
@@ -413,12 +400,12 @@ async def _fetch_filtered_events_map(
         query_vec,
         fts_query_str,
         today,
-        limit=15,
+        limit=20,
         enforce_dates=False,
         budget_ceiling=tolerance_ceiling,
     )
     for ev, score in relaxed_rows:
-        if ev.id not in events_map and len(events_map) < 15:
+        if ev.id not in events_map and len(events_map) < 20:
             events_map[ev.id] = (
                 ev,
                 (score + _calculate_domain_bonus(ev, profile)) * 0.85,
@@ -434,7 +421,7 @@ async def get_scored_candidates(
 ) -> list[ScoredEventCandidate]:
     """
     Собирает ранжированных кандидатов с тарифами через гибридный поиск RRF.
-    Строго соблюдает географический фильтр и Quality Gate на уровне SQL.
+    Строго соблюдает географический фильтр, Quality Gate и требование известной цены (base_price IS NOT NULL).
     При сбое сервиса эмбеддингов выполняет плавный переход (graceful fallback) на FTS-ранжирование.
     """
     import app.services.matcher as matcher_pkg
@@ -456,12 +443,13 @@ async def get_scored_candidates(
     if not events_map:
         return []
 
-    tariffs_by_event = await _load_tariffs_by_event(session, list(events_map.keys()), today)
+    tariffs_by_event = await _load_tariffs_by_event(session, list(events_map.keys()))
     candidates: list[ScoredEventCandidate] = []
     relevant_ids: set[int] = set()
     for ev_id, (ev, total_rrf, is_relevant) in events_map.items():
         all_t = tariffs_by_event.get(ev_id, [])
-        if not all_t:
+        priced_t = [t for t in all_t if t.price is not None]
+        if not priced_t:
             continue
         if is_relevant:
             relevant_ids.add(ev_id)
@@ -469,9 +457,8 @@ async def get_scored_candidates(
             ScoredEventCandidate(
                 event=ev,
                 rrf_score=total_rrf,
-                all_tariffs=all_t,
-                priced_tariffs=[t for t in all_t if t.actual_price is not None],
-                on_request_tariffs=[t for t in all_t if t.actual_price is None],
+                all_tariffs=priced_t,
+                priced_tariffs=priced_t,
             )
         )
 

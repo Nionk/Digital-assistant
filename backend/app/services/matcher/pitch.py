@@ -33,7 +33,7 @@ class PitchAndRationalesLLMResponse(BaseModel):
         ...,
         description=(
             "Живое, персонализированное сопроводительное письмо клиенту от лица менеджера без спам-штампов. "
-            "Используй ТОЛЬКО переданные точные цифры общей стоимости, базовой стоимости, экономии Early Bird и дат."
+            "Используй ТОЛЬКО переданные точные цифры общей стоимости и дат."
         ),
     )
 
@@ -43,7 +43,7 @@ class PitchOnlyLLMResponse(BaseModel):
         ...,
         description=(
             "Живое, персонализированное сопроводительное письмо клиенту от лица менеджера без канцеляризмов и спам-штампов. "
-            "Используй ТОЛЬКО переданные точные цифры общей стоимости, базовой стоимости, экономии Early Bird и дат."
+            "Используй ТОЛЬКО переданные точные цифры общей стоимости и дат."
         ),
     )
 
@@ -80,22 +80,21 @@ def _format_rub_int(amount: float) -> str:
 def build_fallback_pitch(
     client_name: str,
     profile: ClientQueryExtracted,
-    v1: EvaluatedCombo,
-    *,
-    has_on_request: bool = False,
+    primary_combo: EvaluatedCombo,
 ) -> str:
     """
     Формирует живой, естественный шаблон КП на случай недоступности внешнего LLM-шлюза.
-    Корректно адаптируется к составу ролей, позициям «По запросу», конфликтам дат и отсутствию Early Bird.
+    Корректно обрабатывает платные, полностью бесплатные (0 ₽) и смешанные пакеты,
+    а также состав ролей и календарные накладки.
     """
-    titles = ", ".join(f"«{c.event.canonical_title}»" for c in v1.candidates)
+    titles = ", ".join(f"«{c.event.canonical_title}»" for c in primary_combo.candidates)
     clean_themes = [t.strip() for t in profile.themes_keywords[:3] if t.strip()]
     themes_clause = (
         f"по направлениям: {', '.join(clean_themes)}"
         if clean_themes
         else "по ключевым отраслевым направлениям"
     )
-    price_str = _format_rub_int(v1.total_actual_price)
+    price_str = _format_rub_int(primary_combo.total_price)
     budget_str = _format_rub_int(profile.total_budget_max)
     budget_clause = (
         f" при ориентире бюджета {budget_str} ₽"
@@ -103,9 +102,9 @@ def build_fallback_pitch(
         else ""
     )
 
-    n_ev = len(v1.candidates)
+    n_ev = len(primary_combo.candidates)
     conflict_note = ""
-    if v1.has_date_conflict:
+    if primary_combo.has_date_conflict:
         date_phrase = ""
         conflict_note = (
             " Обратите внимание: даты части очных площадок пересекаются, "
@@ -121,13 +120,16 @@ def build_fallback_pitch(
     else:
         bundle_lead = f"В подборку вошли {n_ev} площадок{date_phrase}: {titles}.{conflict_note}"
 
-    if has_on_request and v1.total_actual_price <= 0:
-        price_sentence = "Стоимость участия по выбранным позициям уточняется по запросу у организаторов."
-    else:
-        on_req_suffix = " (плюс позиции со стоимостью по запросу)" if has_on_request else ""
+    if primary_combo.total_price <= 0:
+        price_sentence = "Участие по выбранным тарифам бесплатное (0 ₽)."
+    elif primary_combo.free_tariff_count > 0:
         price_sentence = (
-            f"Стоимость участия по выбранным тарифам составит {price_str} ₽ (с НДС)"
-            f"{on_req_suffix}{budget_clause}."
+            f"Стоимость платных взносов по выбранным тарифам составит {price_str} ₽ (с НДС)"
+            f"{budget_clause}; часть площадок в подборке доступна на бесплатной основе (0 ₽)."
+        )
+    else:
+        price_sentence = (
+            f"Стоимость участия по выбранным тарифам составит {price_str} ₽ (с НДС){budget_clause}."
         )
 
     pitch = (
@@ -137,17 +139,7 @@ def build_fallback_pitch(
         f"{price_sentence}"
     )
 
-    if v1.total_savings > 0 and v1.earliest_deadline is not None:
-        base_str = _format_rub_int(v1.total_base_price)
-        savings_str = _format_rub_int(v1.total_savings)
-        dl_str = v1.earliest_deadline.strftime("%d.%m.%Y")
-        pitch += (
-            f" Если зафиксируем участие до {dl_str}, сработают условия Early Bird "
-            f"и партнёрские преференции — прямая экономия составит {savings_str} ₽ "
-            f"(базовая стоимость без скидки — {base_str} ₽)."
-        )
-
-    if v1.matched_speaker_count > 0:
+    if primary_combo.matched_speaker_count > 0:
         pitch += (
             "\n\nМы возьмём на себя переговоры с организаторами, подготовку выступления спикера "
             "и организацию целевых деловых знакомств на площадках."
@@ -161,16 +153,16 @@ def build_fallback_pitch(
 
 
 def _collect_unique_events_for_pitch(
-    selected_variants: list[EvaluatedCombo],
-    bonus_pairs: list[tuple[ScoredEventCandidate, TariffOptionOut]],
+    primary_combo: EvaluatedCombo | None,
+    alternative_pairs: list[tuple[ScoredEventCandidate, TariffOptionOut]],
 ) -> dict[int, tuple[Event, TariffOptionOut]]:
     """Собирает словарь уникальных событий и назначенных им тарифов для генерации обоснований."""
     unique_info: dict[int, tuple[Event, TariffOptionOut]] = {}
-    for var in selected_variants:
-        for cand, tariff in zip(var.candidates, var.chosen_tariffs):
+    if primary_combo is not None:
+        for cand, tariff in zip(primary_combo.candidates, primary_combo.chosen_tariffs):
             if cand.event.id not in unique_info:
                 unique_info[cand.event.id] = (cand.event, tariff)
-    for cand, tariff in bonus_pairs:
+    for cand, tariff in alternative_pairs:
         if cand.event.id not in unique_info:
             unique_info[cand.event.id] = (cand.event, tariff)
     return unique_info
@@ -179,12 +171,12 @@ def _collect_unique_events_for_pitch(
 def _format_event_line_for_pitch(ev_id: int, ev: Event, tar: TariffOptionOut) -> str:
     """Форматирует описание одного мероприятия и тарифа для промпта генерации КП."""
     loc = "Онлайн" if ev.is_online else ev.city
-    if tar.actual_price is None:
-        price_info = "По запросу"
-    elif tar.actual_price == 0.0:
+    if tar.price is None:
+        price_info = "уточняется"
+    elif tar.price == 0.0:
         price_info = "0 руб. (бесплатно)"
     else:
-        price_info = f"{int(tar.actual_price)} руб."
+        price_info = f"{int(tar.price)} руб. (с НДС)"
     return (
         f"- event_id={ev_id}: «{ev.canonical_title}» ({ev.event_format}, {loc}, {ev.start_date}). "
         f"Темы: {', '.join(ev.themes or [])}. Выбранный тариф: «{tar.tariff_name}» "
@@ -195,35 +187,30 @@ def _format_event_line_for_pitch(ev_id: int, ev: Event, tar: TariffOptionOut) ->
 def _build_common_pitch_clauses(
     profile: ClientQueryExtracted,
     combo: EvaluatedCombo,
-    *,
-    has_on_request: bool = False,
-) -> tuple[str, str, str, str, str]:
-    """Собирает переиспользуемые фрагменты промпта (Early Bird, роль агентства, сводка пакета, бюджет)."""
-    eb_clause = (
-        f"Экономия Early Bird: {int(combo.total_savings)} руб. при бронировании до {combo.earliest_deadline.isoformat()}."
-        if (combo.total_savings > 0 and combo.earliest_deadline is not None)
-        else "Специальных скидок Early Bird в данном пакете нет (экономия 0 руб., не упоминай скидки в письме)."
-    )
+) -> tuple[str, str, str, str]:
+    """Собирает переиспользуемые фрагменты промпта (роль агентства, сводка пакета, бюджет, календарь)."""
     agency_role_clause = (
         "подготовку спикера и организацию целевых встреч"
         if combo.matched_speaker_count > 0
         else "согласование участия с организаторами и организацию целевых встреч"
     )
-    on_req_clause = (
-        " В составе есть позиции со статусом «По запросу» — их стоимость уточняется отдельно у организаторов."
-        if has_on_request
-        else ""
-    )
+    if combo.total_price <= 0:
+        price_clause = "Участие по выбранным тарифам бесплатное (0 руб.)."
+    elif combo.free_tariff_count > 0:
+        price_clause = (
+            f"Итоговая стоимость платных взносов пакета: {int(combo.total_price)} руб. (с НДС); "
+            f"в пакет также включены бесплатные площадки (0 руб., шт.: {combo.free_tariff_count})."
+        )
+    else:
+        price_clause = f"Итоговая стоимость пакета: {int(combo.total_price)} руб. (с НДС)."
+
     combo_summary = (
         f"Состав пакета ({len(combo.candidates)} событий): "
         + ", ".join(
             f"«{c.event.canonical_title}» (тариф {t.tariff_name})"
             for c, t in zip(combo.candidates, combo.chosen_tariffs)
         )
-        + f". Итоговая стоимость пакета: {int(combo.total_actual_price)} руб. "
-        + f"Базовая стоимость: {int(combo.total_base_price)} руб. "
-        + eb_clause
-        + on_req_clause
+        + f". {price_clause}"
     )
     budget_line = (
         f"Лимит бюджета клиента: {int(profile.total_budget_max)} руб.\n\n"
@@ -236,20 +223,20 @@ def _build_common_pitch_clauses(
         if combo.has_date_conflict
         else "Календарь сверен без пересечений по датам."
     )
-    return agency_role_clause, combo_summary, budget_line, date_clause, eb_clause
+    return agency_role_clause, combo_summary, budget_line, date_clause
 
 
 def _build_pitch_prompts(
     client_name: str,
     raw_notes: str,
     profile: ClientQueryExtracted,
-    v1: EvaluatedCombo,
+    primary_combo: EvaluatedCombo,
     unique_events_info: dict[int, tuple[Event, TariffOptionOut]],
 ) -> tuple[str, str]:
     """Формирует системный и пользовательский промпты для генерации КП и обоснований."""
     events_lines = [_format_event_line_for_pitch(ev_id, ev, tar) for ev_id, (ev, tar) in unique_events_info.items()]
-    agency_role_clause, v1_summary, budget_line, date_clause, _ = _build_common_pitch_clauses(
-        profile, v1, has_on_request=False
+    agency_role_clause, combo_summary, budget_line, date_clause = _build_common_pitch_clauses(
+        profile, primary_combo
     )
     system_prompt = (
         "Ты — ведущий менеджер сопровождения делового B2B-агентства. "
@@ -257,14 +244,15 @@ def _build_pitch_prompts(
         "(укажи ценность целевой аудитории и какую задачу решает формат: целевые деловые знакомства, экспертное выступление в сессии или вовлечение аудитории на стенде) "
         "и напиши живое, убедительное сопроводительное письмо клиенту (generated_pitch_text) без канцеляризмов и спам-штампов. "
         f"В письме учти календарь ({date_clause}), укажи стоимость участия по выбранным тарифам "
+        "(если пакет бесплатный или содержит бесплатные площадки 0 руб. — аккуратно отметь это) "
         f"и готовность агентства взять на себя {agency_role_clause}. "
-        "КРИТИЧЕСКОЕ ПРАВИЛО: В письме используй ТОЛЬКО переданные ниже цифры стоимости Варианта №1 и дат. "
+        "КРИТИЧЕСКОЕ ПРАВИЛО: В письме используй ТОЛЬКО переданные ниже точные цифры стоимости и дат. "
         "Ничего не пересчитывай самостоятельно и не выдумывай несуществующие скидки."
     )
     user_prompt = (
         f"Клиент: {client_name}\nИсходная заметка созвона: {raw_notes}\n"
         f"{budget_line}"
-        f"Точные параметры Варианта №1 для письма:\n{v1_summary}\n\n"
+        f"Точные параметры рекомендованного пакета для письма:\n{combo_summary}\n\n"
         "Список всех мероприятий для генерации ai_rationale:\n" + "\n".join(events_lines)
     )
     return system_prompt, user_prompt
@@ -275,25 +263,24 @@ def _build_live_pitch_prompts(
     raw_notes: str,
     profile: ClientQueryExtracted,
     combo: EvaluatedCombo,
-    *,
-    has_on_request: bool = False,
 ) -> tuple[str, str]:
     """Формирует системный и пользовательский промпты для живой перегенерации только текста письма КП."""
     events_lines = [
         _format_event_line_for_pitch(cand.event.id, cand.event, tar)
         for cand, tar in zip(combo.candidates, combo.chosen_tariffs)
     ]
-    agency_role_clause, combo_summary, budget_line, date_clause, _ = _build_common_pitch_clauses(
-        profile, combo, has_on_request=has_on_request
+    agency_role_clause, combo_summary, budget_line, date_clause = _build_common_pitch_clauses(
+        profile, combo
     )
     system_prompt = (
         "Ты — ведущий менеджер сопровождения делового B2B-агентства. "
         "Напиши тёплое, живое, лаконичное деловое сопроводительное письмо клиенту (generated_pitch_text) "
         "без канцеляризмов (избегай фраз вроде 'Расчет внешних расходов') и без спам-штампов. "
         f"Учти статус календаря: {date_clause} "
-        f"Покажи ценность выбранных площадок, укажи стоимость участия и готовность агентства взять на себя {agency_role_clause}. "
-        "Если в составе есть позиции «По запросу», явно отметь, что их стоимость уточняется отдельно у организаторов. "
-        "КРИТИЧЕСКОЕ ПРАВИЛО: Используй ТОЛЬКО переданные ниже точные цифры стоимости, экономии и дат. "
+        f"Покажи ценность выбранных площадок, укажи стоимость участия "
+        "(если пакет бесплатный или содержит бесплатные площадки 0 руб. — аккуратно отметь это) "
+        f"и готовность агентства взять на себя {agency_role_clause}. "
+        "КРИТИЧЕСКОЕ ПРАВИЛО: Используй ТОЛЬКО переданные ниже точные цифры стоимости и дат. "
         "Ничего не пересчитывай самостоятельно и не выдумывай несуществующие скидки."
     )
     user_prompt = (
@@ -358,8 +345,6 @@ async def generate_live_pitch_text(
     raw_notes: str,
     profile: ClientQueryExtracted,
     combo: EvaluatedCombo,
-    *,
-    has_on_request: bool = False,
 ) -> tuple[str, bool]:
     """
     Генерирует живое сопроводительное письмо КП по актуальному составу (без пересчёта ai_rationale).
@@ -368,12 +353,7 @@ async def generate_live_pitch_text(
     """
     import app.services.matcher as matcher_pkg
 
-    fallback_pitch = build_fallback_pitch(
-        client_name,
-        profile,
-        combo,
-        has_on_request=has_on_request,
-    )
+    fallback_pitch = build_fallback_pitch(client_name, profile, combo)
     if not matcher_pkg.settings.LLM_API_KEY:
         return fallback_pitch, False
 
@@ -382,7 +362,6 @@ async def generate_live_pitch_text(
         raw_notes,
         profile,
         combo,
-        has_on_request=has_on_request,
     )
     llm_res = await _request_structured_pitch(
         system_prompt,
@@ -413,41 +392,43 @@ async def generate_pitch_and_rationales(
     client_name: str,
     raw_notes: str,
     profile: ClientQueryExtracted,
-    selected_variants: list[EvaluatedCombo],
-    bonus_pairs: list[tuple[ScoredEventCandidate, TariffOptionOut]],
+    primary_combo: EvaluatedCombo | None,
+    alternative_pairs: list[tuple[ScoredEventCandidate, TariffOptionOut]],
 ) -> tuple[dict[int, str], str]:
     """
     За 1 сетевой вызов к structured_llm_client (под защитой LLM_SEMAPHORE) генерирует обоснования
-    (ai_rationale) для всех уникальных событий и сопроводительное письмо по цифрам Варианта №1.
+    (ai_rationale) для всех уникальных событий и сопроводительное письмо по цифрам базового пакета.
     """
     import app.services.matcher as matcher_pkg
 
-    unique_events_info = _collect_unique_events_for_pitch(selected_variants, bonus_pairs)
+    unique_events_info = _collect_unique_events_for_pitch(primary_combo, alternative_pairs)
     rationales_map: dict[int, str] = {
         ev_id: build_default_rationale(ev, tar, profile)
         for ev_id, (ev, tar) in unique_events_info.items()
     }
 
-    if not selected_variants:
+    if primary_combo is None:
         city_clause = f" (город: {', '.join(profile.cities)})" if profile.cities else ""
-        if bonus_pairs:
-            bonus_titles = ", ".join(f"«{c.event.canonical_title}»" for c, _ in bonus_pairs)
-            return (
-                rationales_map,
-                f"По вашему запросу{city_clause} не найдено площадок с фиксированным прайсом, однако подобраны релевантные профильные мероприятия с тарифами «По запросу»: {bonus_titles}. Включите подходящие площадки из блока «Дополнительные возможности» для согласования с клиентом.",
+        if alternative_pairs:
+            alt_titles = ", ".join(f"«{c.event.canonical_title}»" for c, _ in alternative_pairs[:4])
+            msg = (
+                f"По заданным ограничениям{city_clause} не удалось собрать полный базовый пакет, "
+                f"однако подобраны профильные площадки в блоке «Дополнительные предложения»: {alt_titles}. "
+                "Включите подходящие позиции вручную или скорректируйте параметры запроса."
             )
-        return (
-            rationales_map,
-            f"По вашему запросу{city_clause} не найдено подходящих пакетных предложений в базе знаний агентства. Рекомендуется скорректировать параметры отбора или добавить новые площадки.",
+            return rationales_map, msg
+        msg = (
+            f"По вашему запросу{city_clause} не найдено подходящих пакетных предложений в базе знаний агентства. "
+            "Рекомендуется скорректировать параметры отбора или добавить новые площадки."
         )
+        return rationales_map, msg
 
-    v1 = selected_variants[0]
-    fallback_pitch = build_fallback_pitch(client_name, profile, v1)
+    fallback_pitch = build_fallback_pitch(client_name, profile, primary_combo)
     if not matcher_pkg.settings.LLM_API_KEY:
         return rationales_map, fallback_pitch
 
     system_prompt, user_prompt = _build_pitch_prompts(
-        client_name, raw_notes, profile, v1, unique_events_info
+        client_name, raw_notes, profile, primary_combo, unique_events_info
     )
     llm_res = await _request_pitch_from_llm(system_prompt, user_prompt)
     return _merge_llm_rationales(rationales_map, llm_res, fallback_pitch)

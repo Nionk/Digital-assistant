@@ -1,4 +1,3 @@
-import datetime
 from dataclasses import dataclass
 from typing import Literal, TypeAlias
 
@@ -12,13 +11,12 @@ EventDataStatus: TypeAlias = Literal["ready", "needs_enrichment", "archived"]
 
 @dataclass
 class ScoredEventCandidate:
-    """Кандидат мероприятия с рассчитанным RRF-рейтингом и разделенными тарифами."""
+    """Кандидат мероприятия с рассчитанным RRF-рейтингом и тарифами с известной стоимостью."""
 
     event: Event
     rrf_score: float
     all_tariffs: list[TariffOptionOut]
     priced_tariffs: list[TariffOptionOut]
-    on_request_tariffs: list[TariffOptionOut]
 
 
 @dataclass
@@ -27,12 +25,10 @@ class EvaluatedCombo:
 
     candidates: tuple[ScoredEventCandidate, ...]
     chosen_tariffs: tuple[TariffOptionOut, ...]
-    total_actual_price: float
-    total_base_price: float
-    total_savings: float
-    earliest_deadline: datetime.date | None
+    total_price: float
     combo_score: float
     is_over_budget_tolerance: bool
+    free_tariff_count: int = 0
     roles_strictly_matched: bool = True
     has_date_conflict: bool = False
     matched_speaker_count: int = 0
