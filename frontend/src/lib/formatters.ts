@@ -63,13 +63,13 @@ export const FORMAT_SHORT_LABELS: Record<string, string> = {
 
 export const ROLE_LABELS: Record<ParticipationRole, string> = {
   speaker: "Участие спикером",
-  delegate: "Участие делегатом",
+  delegate: "Участие посетителем",
   sponsor: "Партнёр / Стенд",
 };
 
 export const ROLE_BADGE_LABELS: Record<ParticipationRole, string> = {
   speaker: "Спикер",
-  delegate: "Делегат",
+  delegate: "Посетитель",
   sponsor: "Партнёр / Стенд",
 };
 
@@ -193,14 +193,6 @@ export function formatCalendarBadge(startIso: string, endIso: string): {
   else durationText = `${diffDays} дней`;
 
   return { dayText, monthText, monthShortLabel, durationText };
-}
-
-export function getDaysUntil(deadlineIso: string | null | undefined): number | null {
-  if (!deadlineIso) return null;
-  const target = parseIsoDate(deadlineIso);
-  const now = new Date();
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  return Math.round((target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
 }
 
 export interface DateSpanItem {

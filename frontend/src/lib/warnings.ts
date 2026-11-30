@@ -4,15 +4,12 @@ const EXACT_KEY_LABELS: Record<string, string> = {
   accreditation_rules: "Правила аккредитации и регистрации",
   cancellation_policy: "Условия отмены участия и возврата",
   dress_code: "Требования к дресс-коду",
-  early_bird_deadline: "Дедлайн раннего бронирования (Early Bird)",
-  early_bird_price: "Стоимость по спецтарифу Early Bird",
-  early_bird_terms: "Условия раннего бронирования (Early Bird)",
   end_date: "Дата окончания мероприятия",
   event_format: "Формат мероприятия",
   exact_end_time: "Точное время окончания мероприятия",
   exact_speaker_time_limit: "Регламент времени выступления спикера",
   exact_start_time: "Точное время начала мероприятия",
-  faq_cache: "Ответы по условиям Early Bird и требованиям к спикеру",
+  faq_cache: "Ответы на частые вопросы и требования к спикеру",
   full_program: "Полная программа мероприятия",
   "full_program.afternoon_sessions": "Расписание дневных сессий программы",
   full_regulation: "Подробный регламент мероприятия",
@@ -52,8 +49,6 @@ const EXACT_KEY_LABELS: Record<string, string> = {
   speakers: "Состав и биографии спикеров",
   tariffs: "Тарифы и условия участия",
   "tariffs.base_price": "Базовая стоимость тарифов",
-  "tariffs.early_bird_deadline": "Дедлайн раннего бронирования (Early Bird)",
-  "tariffs.early_bird_price": "Стоимость по спецтарифу Early Bird",
   "tariffs.included_benefits": "Состав опций, включённых в тарифы",
   "tariffs.is_vat_included": "Условия по НДС в тарифах",
   "tariffs.participation_role": "Тарифы по ролям участия",
@@ -69,6 +64,11 @@ const EXACT_KEY_LABELS: Record<string, string> = {
   summary_too_short: "Неполное описание концепции мероприятия",
   regulation_markdown_too_short: "Недостаточно подробный регламент мероприятия",
   no_tariffs_extracted: "Не извлечены тарифы участия",
+  no_priced_tariffs: "Нет тарифов с известной стоимостью",
+  suspicious_low_tariff_price:
+    "Подозрительно низкая цена тарифа — проверьте разрядность (тыс. руб.)",
+  suspicious_year_as_price:
+    "Цена не распознана (отфильтровано число, похожее на год)",
   missing_city_for_offline_event: "Не указан город для очного мероприятия",
   dossier_truncated_before_llm:
     "Исходный документ был сокращён при обработке — требуется проверка полноты",
@@ -97,7 +97,6 @@ const TOKEN_LABELS: Record<string, string> = {
   details: "детали",
   dress: "дресс",
   dresscode: "дресс-код",
-  early_bird: "Early Bird",
   end: "окончания",
   exact: "точное",
   food: "питание",
@@ -176,9 +175,6 @@ export function humanizeMissingDataWarning(raw: string): string {
   const low = trimmed.toLowerCase();
 
   // Специальные составные выражения с несколькими ключами или БД-примечаниями
-  if (low === "early_bird_price и early_bird_deadline") {
-    return "Стоимость и дедлайн спецтарифа Early Bird";
-  }
   if (low.startsWith("exact_start_time / exact_end_time")) {
     return "Точное время начала и окончания мероприятия";
   }
@@ -224,8 +220,7 @@ export function humanizeMissingDataWarning(raw: string): string {
     const mappedKey = lookupKeyLabel(keyPart);
     if (mappedKey) {
       if (!details) return mappedKey;
-      const baseLabel = mappedKey.replace(/\s*\(Early Bird\)$/i, "");
-      return `${baseLabel} (${details})`;
+      return `${mappedKey} (${details})`;
     }
     const prefixLabel = PREFIX_SHORT_LABELS[keyLow];
     if (prefixLabel) {

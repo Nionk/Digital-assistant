@@ -7,11 +7,7 @@ import type {
   ShowcaseViewOut,
 } from "@/api/types";
 import {
-  bonusItemKey,
   computeClientFinancialSummary,
-  normalizeBundleGroup,
-  resolveSlotKeyForActiveEvent,
-  variantItemKey,
   type ComputedBundleItem,
   type ComputedFinancialSummary,
 } from "@/lib/bundleMath";
@@ -28,7 +24,6 @@ export interface PublishedSelectionInfo {
   magicToken: string;
   publicUrl: string;
   totalPrice: number;
-  totalSavings: number;
 }
 
 interface ManagerState {
@@ -50,10 +45,8 @@ interface ManagerState {
   matchResultByClient: Record<number, MatchResponseOut>;
   editableProfileByClient: Record<number, ClientQueryExtracted>;
 
-  // Выбранный вариант пакета (1 или 2) и тонкая настройка конструктора
-  selectedVariantGroupByClient: Record<number, 1 | 2>;
+  // Тонкая настройка конструктора (ключ слота — String(eventId))
   includedEventsByClient: Record<number, Record<number, boolean>>;
-  // Ключ вида `${bundleGroup}:${eventId}` или `bonus:${eventId}` исключает затирание Варианта 1 Вариантом 2
   selectedTariffByClient: Record<number, Record<string, number>>;
   customRationaleByClient: Record<number, Record<string, string>>;
   pitchTextByClient: Record<number, string>;
@@ -63,13 +56,8 @@ interface ManagerState {
   sessionMatchedSelectionByClient: Record<number, number>;
   sessionDirtyDraftByClient: Record<number, boolean>;
 
-  // Целевое мероприятие для перехода в Базу площадок
-  catalogTargetEventId: number | null;
-
   // Действия
   setWorkspaceMode: (mode: ManagerWorkspaceMode) => void;
-  navigateToCatalogEvent: (eventId: number) => void;
-  setCatalogTargetEventId: (eventId: number | null) => void;
   toggleSidebar: () => void;
   selectClient: (clientId: number, initialNotes?: string) => void;
   clearSelectedClient: () => void;
@@ -94,7 +82,6 @@ interface ManagerState {
     clientId: number,
     updater: (prev: ClientQueryExtracted) => ClientQueryExtracted
   ) => void;
-  selectVariantGroup: (clientId: number, group: number) => void;
   toggleEventIncluded: (clientId: number, eventId: number) => void;
   changeEventTariff: (clientId: number, eventId: number, tariffId: number) => void;
   updateEventRationale: (
@@ -116,7 +103,6 @@ const INITIAL_MANAGER_PERSISTED_DATA = {
   isNotesCollapsed: false,
   matchResultByClient: {} as Record<number, MatchResponseOut>,
   editableProfileByClient: {} as Record<number, ClientQueryExtracted>,
-  selectedVariantGroupByClient: {} as Record<number, 1 | 2>,
   includedEventsByClient: {} as Record<number, Record<number, boolean>>,
   selectedTariffByClient: {} as Record<number, Record<string, number>>,
   customRationaleByClient: {} as Record<number, Record<string, string>>,
@@ -125,47 +111,32 @@ const INITIAL_MANAGER_PERSISTED_DATA = {
 };
 
 function buildHydratedSelectionMaps(response: MatchResponseOut): {
-  defaultGroup: 1 | 2;
   includedMap: Record<number, boolean>;
   tariffMap: Record<string, number>;
   rationaleMap: Record<string, string>;
 } {
-  const defaultGroup = normalizeBundleGroup(
-    response.bundle_variants[0]?.bundle_group ?? 1
-  );
-  const activeVariant =
-    response.bundle_variants.find((v) => v.bundle_group === defaultGroup) ||
-    response.bundle_variants[0];
-
   const includedMap: Record<number, boolean> = {};
   const tariffMap: Record<string, number> = {};
   const rationaleMap: Record<string, string> = {};
 
-  for (const variant of response.bundle_variants) {
-    const vGroup = normalizeBundleGroup(variant.bundle_group);
-    for (const item of variant.items) {
-      const key = variantItemKey(vGroup, item.event_id);
+  if (response.primary_bundle) {
+    for (const item of response.primary_bundle.items) {
+      const key = String(item.event_id);
+      includedMap[item.event_id] = true;
       tariffMap[key] = item.recommended_tariff.tariff_id;
       rationaleMap[key] = item.ai_rationale;
     }
   }
 
-  if (activeVariant) {
-    for (const item of activeVariant.items) {
-      includedMap[item.event_id] = true;
-    }
+  for (const alt of response.alternative_items) {
+    if (includedMap[alt.event_id] !== undefined) continue;
+    const key = String(alt.event_id);
+    includedMap[alt.event_id] = false;
+    tariffMap[key] = alt.recommended_tariff.tariff_id;
+    rationaleMap[key] = alt.ai_rationale;
   }
 
-  for (const bonus of response.bonus_on_request_items) {
-    if (includedMap[bonus.event_id] === undefined) {
-      includedMap[bonus.event_id] = false;
-    }
-    const bKey = bonusItemKey(bonus.event_id);
-    tariffMap[bKey] = bonus.recommended_tariff.tariff_id;
-    rationaleMap[bKey] = bonus.ai_rationale;
-  }
-
-  return { defaultGroup, includedMap, tariffMap, rationaleMap };
+  return { includedMap, tariffMap, rationaleMap };
 }
 
 function omitClientKey<T>(
@@ -182,7 +153,7 @@ function buildFallbackProfileFromWorkspace(
   workspace: ClientWorkspaceOut
 ): ClientQueryExtracted {
   const sel = workspace.selection;
-  const itemCount = sel?.bundle_variants[0]?.items.length || 3;
+  const itemCount = sel?.primary_bundle?.items.length || 3;
   return {
     cities: [],
     include_online: true,
@@ -226,7 +197,6 @@ export const useManagerStore = create<ManagerState>()(
       isProducerModalOpen: false,
       clientSearchQuery: "",
       clientStatusFilter: "all",
-      catalogTargetEventId: null,
       sessionMatchedSelectionByClient: {},
       sessionDirtyDraftByClient: {},
       ...INITIAL_MANAGER_PERSISTED_DATA,
@@ -234,10 +204,6 @@ export const useManagerStore = create<ManagerState>()(
       setProducerModalOpen: (open) => set({ isProducerModalOpen: open }),
 
       setWorkspaceMode: (mode) => set({ workspaceMode: mode }),
-      navigateToCatalogEvent: (eventId) =>
-        set({ workspaceMode: "catalog", catalogTargetEventId: eventId }),
-      setCatalogTargetEventId: (eventId) =>
-        set({ catalogTargetEventId: eventId }),
       toggleSidebar: () =>
         set((s) => ({ isSidebarCollapsed: !s.isSidebarCollapsed })),
 
@@ -265,10 +231,6 @@ export const useManagerStore = create<ManagerState>()(
           matchResultByClient: omitClientKey(state.matchResultByClient, clientId),
           editableProfileByClient: omitClientKey(
             state.editableProfileByClient,
-            clientId
-          ),
-          selectedVariantGroupByClient: omitClientKey(
-            state.selectedVariantGroupByClient,
             clientId
           ),
           includedEventsByClient: omitClientKey(
@@ -315,7 +277,7 @@ export const useManagerStore = create<ManagerState>()(
 
       hydrateMatchResponse: (clientId, response) =>
         set((state) => {
-          const { defaultGroup, includedMap, tariffMap, rationaleMap } =
+          const { includedMap, tariffMap, rationaleMap } =
             buildHydratedSelectionMaps(response);
 
           return {
@@ -327,10 +289,6 @@ export const useManagerStore = create<ManagerState>()(
             editableProfileByClient: {
               ...state.editableProfileByClient,
               [clientId]: structuredClone(response.extracted_profile),
-            },
-            selectedVariantGroupByClient: {
-              ...state.selectedVariantGroupByClient,
-              [clientId]: defaultGroup,
             },
             includedEventsByClient: {
               ...state.includedEventsByClient,
@@ -415,17 +373,13 @@ export const useManagerStore = create<ManagerState>()(
             shouldHydrateSelection = true;
           }
 
-          const v1 =
-            srvSel.bundle_variants.find((v) => v.bundle_group === 1) ??
-            srvSel.bundle_variants[0];
           const serverPublishedInfo: PublishedSelectionInfo | null =
             srvSel.status === "published" && srvSel.magic_token
               ? {
                   selectionId: srvSel.selection_id,
                   magicToken: srvSel.magic_token,
                   publicUrl: `/s/${srvSel.magic_token}`,
-                  totalPrice: v1?.total_actual_price ?? 0,
-                  totalSavings: v1?.total_savings ?? 0,
+                  totalPrice: srvSel.primary_bundle?.total_price ?? 0,
                 }
               : null;
 
@@ -457,11 +411,11 @@ export const useManagerStore = create<ManagerState>()(
             selection_id: srvSel.selection_id,
             client_id: clientId,
             extracted_profile: resolvedProfile,
-            bundle_variants: srvSel.bundle_variants,
-            bonus_on_request_items: srvSel.bonus_on_request_items,
+            primary_bundle: srvSel.primary_bundle,
+            alternative_items: srvSel.alternative_items,
             generated_pitch_text: srvSel.generated_pitch_text,
           };
-          const { defaultGroup, includedMap, tariffMap, rationaleMap } =
+          const { includedMap, tariffMap, rationaleMap } =
             buildHydratedSelectionMaps(matchResponse);
 
           const nextPublishedByClient = serverPublishedInfo
@@ -472,7 +426,8 @@ export const useManagerStore = create<ManagerState>()(
             : omitClientKey(state.publishedInfoByClient, clientId);
 
           return {
-            isNotesCollapsed: state.selectedClientId === clientId ? true : state.isNotesCollapsed,
+            isNotesCollapsed:
+              state.selectedClientId === clientId ? true : state.isNotesCollapsed,
             notesByClient: nextNotesByClient,
             matchResultByClient: {
               ...state.matchResultByClient,
@@ -481,10 +436,6 @@ export const useManagerStore = create<ManagerState>()(
             editableProfileByClient: {
               ...state.editableProfileByClient,
               [clientId]: structuredClone(resolvedProfile),
-            },
-            selectedVariantGroupByClient: {
-              ...state.selectedVariantGroupByClient,
-              [clientId]: defaultGroup,
             },
             includedEventsByClient: {
               ...state.includedEventsByClient,
@@ -517,8 +468,7 @@ export const useManagerStore = create<ManagerState>()(
             existing &&
             existing.magicToken === magicToken &&
             existing.selectionId === showcase.selection_id &&
-            existing.totalPrice === showcase.total_actual_price &&
-            existing.totalSavings === showcase.total_savings
+            existing.totalPrice === showcase.total_price
           ) {
             return state;
           }
@@ -529,8 +479,7 @@ export const useManagerStore = create<ManagerState>()(
                 selectionId: showcase.selection_id,
                 magicToken,
                 publicUrl: `/s/${magicToken}`,
-                totalPrice: showcase.total_actual_price,
-                totalSavings: showcase.total_savings,
+                totalPrice: showcase.total_price,
               },
             },
           };
@@ -552,53 +501,21 @@ export const useManagerStore = create<ManagerState>()(
           };
         }),
 
-      selectVariantGroup: (clientId, group) =>
-        set((state) => {
-          const normalizedGroup = normalizeBundleGroup(group);
-          const matchRes = state.matchResultByClient[clientId];
-          if (!matchRes) return state;
-          const targetVariant = matchRes.bundle_variants.find(
-            (v) => v.bundle_group === normalizedGroup
-          );
-          if (!targetVariant) return state;
-
-          const newIncluded: Record<number, boolean> = {};
-          for (const item of targetVariant.items) {
-            newIncluded[item.event_id] = true;
-          }
-
-          // Сохраняем состояние галочек бонусных событий
-          for (const bonus of matchRes.bonus_on_request_items) {
-            const prevBonusIncluded =
-              state.includedEventsByClient[clientId]?.[bonus.event_id] ?? false;
-            newIncluded[bonus.event_id] = prevBonusIncluded;
-          }
-
-          return {
-            selectedVariantGroupByClient: {
-              ...state.selectedVariantGroupByClient,
-              [clientId]: normalizedGroup,
-            },
-            includedEventsByClient: {
-              ...state.includedEventsByClient,
-              [clientId]: newIncluded,
-            },
-            sessionDirtyDraftByClient: {
-              ...state.sessionDirtyDraftByClient,
-              [clientId]: true,
-            },
-          };
-        }),
-
       toggleEventIncluded: (clientId, eventId) =>
         set((state) => {
           const currentMap = state.includedEventsByClient[clientId] || {};
+          const fallbackIncluded = Boolean(
+            state.matchResultByClient[clientId]?.primary_bundle?.items.some(
+              (item) => item.event_id === eventId
+            )
+          );
+          const currentIncluded = currentMap[eventId] ?? fallbackIncluded;
           return {
             includedEventsByClient: {
               ...state.includedEventsByClient,
               [clientId]: {
                 ...currentMap,
-                [eventId]: !currentMap[eventId],
+                [eventId]: !currentIncluded,
               },
             },
             sessionDirtyDraftByClient: {
@@ -610,11 +527,7 @@ export const useManagerStore = create<ManagerState>()(
 
       changeEventTariff: (clientId, eventId, tariffId) =>
         set((state) => {
-          const slotKey = resolveSlotKeyForActiveEvent(
-            state,
-            clientId,
-            eventId
-          );
+          const slotKey = String(eventId);
           const currentMap = state.selectedTariffByClient[clientId] || {};
           return {
             selectedTariffByClient: {
@@ -633,11 +546,7 @@ export const useManagerStore = create<ManagerState>()(
 
       updateEventRationale: (clientId, eventId, rationale) =>
         set((state) => {
-          const slotKey = resolveSlotKeyForActiveEvent(
-            state,
-            clientId,
-            eventId
-          );
+          const slotKey = String(eventId);
           const currentMap = state.customRationaleByClient[clientId] || {};
           return {
             customRationaleByClient: {
@@ -683,14 +592,13 @@ export const useManagerStore = create<ManagerState>()(
           isProducerModalOpen: false,
           clientSearchQuery: "",
           clientStatusFilter: "all",
-          catalogTargetEventId: null,
           sessionMatchedSelectionByClient: {},
           sessionDirtyDraftByClient: {},
           ...INITIAL_MANAGER_PERSISTED_DATA,
         }),
     }),
     {
-      name: "skart_manager_workspace_v1",
+      name: "skart_manager_workspace_v2",
       storage: createJSONStorage(() => userScopedManagerStorage),
       partialize: (state) => ({
         workspaceMode: state.workspaceMode,
@@ -700,7 +608,6 @@ export const useManagerStore = create<ManagerState>()(
         isNotesCollapsed: state.isNotesCollapsed,
         matchResultByClient: state.matchResultByClient,
         editableProfileByClient: state.editableProfileByClient,
-        selectedVariantGroupByClient: state.selectedVariantGroupByClient,
         includedEventsByClient: state.includedEventsByClient,
         selectedTariffByClient: state.selectedTariffByClient,
         customRationaleByClient: state.customRationaleByClient,
