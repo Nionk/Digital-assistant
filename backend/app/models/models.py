@@ -122,6 +122,9 @@ class Event(Base):
     chunks: Mapped[list["EventChunk"]] = relationship(
         back_populates="event", cascade="all, delete-orphan", passive_deletes=True
     )
+    documents: Mapped[list["EventDocument"]] = relationship(
+        back_populates="event", cascade="all, delete-orphan", passive_deletes=True
+    )
     selection_items: Mapped[list["SelectionItem"]] = relationship(
         back_populates="event", cascade="all, delete-orphan", passive_deletes=True
     )
@@ -134,22 +137,50 @@ class EventTariff(Base):
     tariff_name: Mapped[str] = mapped_column(String(255))
     participation_role: Mapped[str] = mapped_column(String(50))
     base_price: Mapped[float | None] = mapped_column(Numeric(12, 2, asdecimal=False))
-    early_bird_price: Mapped[float | None] = mapped_column(Numeric(12, 2, asdecimal=False))
-    early_bird_deadline: Mapped[date | None] = mapped_column(Date)
     is_vat_included: Mapped[bool] = mapped_column(Boolean, server_default="true")
 
     __table_args__ = (
-        Index("idx_tariffs_event_price", "event_id", "base_price", "early_bird_price"),
-        Index(
-            "idx_tariffs_deadline",
-            "early_bird_deadline",
-            postgresql_where=text("early_bird_deadline IS NOT NULL"),
-        ),
+        Index("idx_tariffs_event_price", "event_id", "base_price"),
     )
 
     included_benefits: Mapped[str | None] = mapped_column(Text)
 
     event: Mapped["Event"] = relationship(back_populates="tariffs")
+
+
+class EventDocument(Base):
+    __tablename__ = "event_documents"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    event_id: Mapped[int] = mapped_column(ForeignKey("events.id", ondelete="CASCADE"), nullable=False)
+    original_filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    content_type: Mapped[str] = mapped_column(
+        String(100), nullable=False, server_default="application/pdf", default="application/pdf"
+    )
+    storage_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    file_size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    uploaded_by_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    file_deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+    __table_args__ = (
+        Index("idx_event_documents_event_id", "event_id"),
+        Index("idx_event_documents_event_sha256", "event_id", "sha256"),
+        Index(
+            "idx_event_documents_active_files",
+            "event_id",
+            postgresql_where=text("storage_path IS NOT NULL AND file_deleted_at IS NULL"),
+        ),
+    )
+
+    event: Mapped["Event"] = relationship(back_populates="documents")
+    uploaded_by: Mapped["User | None"] = relationship()
 
 
 class EventChunk(Base):
