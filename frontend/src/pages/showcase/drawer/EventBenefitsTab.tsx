@@ -1,7 +1,5 @@
 import { MessageSquareText } from "lucide-react";
 import type { ShowcaseEventItemOut } from "@/api/types";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { FORMAT_LABELS } from "@/lib/formatters";
 
 interface EventBenefitsTabProps {
@@ -15,73 +13,112 @@ export function EventBenefitsTab({
   onSwitchToRegulationTab,
 }: EventBenefitsTabProps) {
   return (
-    <div className="space-y-4">
-      <div className="rounded-[12px] border border-[#262D35] bg-[#12161A] p-4 space-y-3">
-        <div className="flex items-center justify-between gap-2 border-b border-[#21262F] pb-2.5">
-          <span className="font-serif italic text-xs font-semibold text-[#E5C378]">
+    <div className="space-y-4 text-xs">
+      <section
+        className="rounded-[10px] border p-4 space-y-3"
+        style={{
+          backgroundColor: "var(--bg-hover)",
+          borderColor: "var(--border-hairline)",
+        }}
+      >
+        <div
+          className="flex items-center justify-between gap-2 border-b pb-2.5"
+          style={{ borderColor: "var(--border-hairline)" }}
+        >
+          <span
+            className="font-semibold"
+            style={{ color: "var(--ink-primary)" }}
+          >
             Программа и фокус площадки
           </span>
-          <Badge variant="darkSubtle" asSlanted={false} className="text-[11px]">
-            {FORMAT_LABELS[activeEvent.event_format] ||
-              activeEvent.event_format}
-          </Badge>
+          <span style={{ color: "var(--ink-muted)" }}>
+            {FORMAT_LABELS[activeEvent.event_format] || activeEvent.event_format}
+          </span>
         </div>
 
-        <p className="text-xs leading-relaxed text-[#E5E7EB]">
+        <p
+          className="leading-relaxed"
+          style={{ color: "var(--ink-secondary)" }}
+        >
           {activeEvent.summary}
         </p>
 
         {activeEvent.themes.length > 0 && (
-          <div className="pt-1">
-            <span className="block text-[11px] font-medium text-[#8E95A0] mb-1.5">
-              Ключевые тематические треки:
+          <div
+            className="border-t pt-2.5"
+            style={{ borderColor: "var(--border-hairline)" }}
+          >
+            <span
+              className="block font-medium mb-1"
+              style={{ color: "var(--ink-muted)" }}
+            >
+              Темы мероприятия
             </span>
-            <div className="flex flex-wrap gap-1.5">
-              {activeEvent.themes.map((theme) => (
-                <span
-                  key={theme}
-                  className="rounded-[4px] border border-[#262D35] bg-[#161B22] px-2 py-0.5 text-[11px] font-serif italic text-[#D1D5DB]"
-                >
-                  {theme}
-                </span>
-              ))}
-            </div>
+            <p style={{ color: "var(--ink-primary)" }}>
+              {activeEvent.themes.join(" · ")}
+            </p>
           </div>
         )}
-      </div>
+      </section>
 
       {activeEvent.included_benefits && (
-        <div className="rounded-[12px] border border-[#262D35] bg-[#12161A] p-4">
-          <span className="block font-serif italic text-xs font-semibold text-[#E5C378]">
-            Что входит в пакет «{activeEvent.tariff_name}»
+        <section
+          className="rounded-[10px] border p-4 space-y-1.5"
+          style={{
+            backgroundColor: "var(--bg-surface)",
+            borderColor: "var(--border-hairline)",
+          }}
+        >
+          <span
+            className="block font-semibold"
+            style={{ color: "var(--ink-primary)" }}
+          >
+            Что входит в тариф «{activeEvent.tariff_name}»
           </span>
-          <p className="mt-2 whitespace-pre-line text-xs leading-relaxed text-[#D1D5DB]">
+          <p
+            className="whitespace-pre-line leading-relaxed"
+            style={{ color: "var(--ink-secondary)" }}
+          >
             {activeEvent.included_benefits}
           </p>
-        </div>
+        </section>
       )}
 
       {activeEvent.ai_rationale && (
-        <div className="rounded-[12px] border border-[#262D35] border-l-2 border-l-[#E5C378] bg-[#12161A] p-4">
-          <span className="block font-serif italic text-xs font-semibold text-[#E5C378]">
-            Почему мероприятие включено в подборку
+        <section
+          className="border-l-2 pl-3.5 py-0.5 space-y-1"
+          style={{ borderColor: "var(--accent)" }}
+        >
+          <span
+            className="block font-semibold"
+            style={{ color: "var(--ink-primary)" }}
+          >
+            Почему площадка включена в подборку
           </span>
-          <p className="mt-1.5 text-xs leading-relaxed text-[#D1D5DB]">
+          <p
+            className="leading-relaxed"
+            style={{ color: "var(--ink-secondary)" }}
+          >
             {activeEvent.ai_rationale}
           </p>
-        </div>
+        </section>
       )}
 
-      <Button
+      <button
         type="button"
-        variant="outline"
-        size="md"
         onClick={onSwitchToRegulationTab}
-        className="w-full border-[#7C5A20]/50 bg-[#12161A] text-xs font-semibold text-[#E5C378] hover:border-[#E5C378] hover:bg-[#1A2128] hover:text-white cursor-pointer"
+        className="ex-action-soft ex-focus-ring flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-xs font-medium cursor-pointer"
       >
-        <MessageSquareText className="h-3.5 w-3.5" strokeWidth={1.75} />
-        <span>Задать вопрос консультанту по регламенту</span>
-      </Button>
+        <span className="inline-flex items-center gap-2">
+          <MessageSquareText
+            className="h-3.5 w-3.5 shrink-0"
+            style={{ color: "var(--accent)" }}
+            strokeWidth={1.8}
+          />
+          <span>Задать вопрос консультанту по регламенту</span>
+        </span>
+        <span className="ex-arrow font-semibold">→</span>
+      </button>
     </div>
   );
 }

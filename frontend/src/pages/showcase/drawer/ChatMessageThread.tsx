@@ -1,18 +1,7 @@
 import * as React from "react";
-import {
-  Send,
-  Loader2,
-  HelpCircle,
-  Check,
-  ChevronRight,
-  UserCheck,
-} from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import {
-  GoldShimmerBar,
-  RotatingStatusText,
-} from "@/components/ui/ai-shimmer-bar";
+import { Send, Loader2, HelpCircle } from "lucide-react";
+import { AiProgressBar, AiStatusText } from "@/components/ui/ai-shimmer-bar";
+import { StatusDot } from "@/components/ui/status-dot";
 import type { MergedConversationResult } from "./mergeConversation";
 
 interface ChatMessageThreadProps {
@@ -25,7 +14,7 @@ interface ChatMessageThreadProps {
   onEscalateQuestion?: (exchangeId: string, questionText: string) => void;
 }
 
-/** Лента вопросов к ИИ-консультанту по регламенту, быстрые чипсы и ответы куратора. */
+/** Лента вопросов к консультанту по регламенту, быстрые подсказки и ответы куратора. */
 export function ChatMessageThread({
   activeEventTitle,
   faqQuickChips,
@@ -42,48 +31,60 @@ export function ChatMessageThread({
   }, [mergedConversation.items.length, isAsking]);
 
   return (
-    <>
-      <section>
-        <div className="mb-2.5">
-          <span className="block font-serif italic text-xs font-semibold text-[#E5C378]">
-            Частые вопросы по мероприятию
-          </span>
-          <span className="mt-0.5 block text-[11px] text-[#8E95A0]">
-            Ответы формируются по официальному регламенту организатора
-          </span>
-        </div>
-
-        <div className="space-y-1.5">
-          {faqQuickChips.map((chip) => (
-            <button
-              key={chip}
-              type="button"
-              disabled={isAsking}
-              onClick={() => onAskQuestion(chip)}
-              className="group flex w-full items-center justify-between gap-3 rounded-[8px] border border-[#262D35] bg-[#12161A] px-3.5 py-2.5 text-left text-xs font-medium text-[#E5E7EB] transition-colors hover:border-[#7C5A20] hover:bg-[#181E25] hover:text-white disabled:opacity-50 cursor-pointer"
+    <div className="space-y-4">
+      {faqQuickChips.length > 0 && (
+        <section className="space-y-2">
+          <div>
+            <div
+              className="text-xs font-medium"
+              style={{ color: "var(--ink-muted)" }}
             >
-              <span className="leading-snug">{chip}</span>
-              <ChevronRight
-                className="h-3.5 w-3.5 shrink-0 text-[#E5C378] transition-transform group-hover:translate-x-0.5"
-                strokeWidth={2}
-              />
-            </button>
-          ))}
-        </div>
-      </section>
+              Частые вопросы по регламенту
+            </div>
+          </div>
 
-      <section className="space-y-3 pt-1">
+          <div className="space-y-1.5">
+            {faqQuickChips.map((chip) => (
+              <button
+                key={chip}
+                type="button"
+                disabled={isAsking}
+                onClick={() => onAskQuestion(chip)}
+                className="ex-action-soft ex-focus-ring flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-xs font-medium cursor-pointer disabled:opacity-45"
+              >
+                <span className="leading-snug">{chip}</span>
+                <span className="ex-arrow shrink-0 font-semibold">→</span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <section className="space-y-3">
         {mergedConversation.items.length === 0 &&
         mergedConversation.orphanManagerReplies.length === 0 ? (
-          <div className="rounded-[12px] border border-dashed border-[#262D35] bg-[#12161A]/70 p-5 text-center">
+          <div
+            className="rounded-[10px] border border-dashed p-5 text-center"
+            style={{
+              borderColor: "var(--border-control)",
+              backgroundColor: "var(--bg-hover)",
+            }}
+          >
             <HelpCircle
-              className="mx-auto h-6 w-6 text-[#E5C378]/60"
-              strokeWidth={1.5}
+              className="mx-auto h-5 w-5"
+              style={{ color: "var(--ink-muted)" }}
+              strokeWidth={1.6}
             />
-            <p className="mt-2 text-xs leading-relaxed text-[#8E95A0]">
-              Выберите вопрос выше или напишите свой в поле внизу. Мы приведем
-              точную информацию из условий{" "}
-              <strong className="font-medium text-[#D1D5DB]">
+            <p
+              className="mt-2 text-xs leading-relaxed"
+              style={{ color: "var(--ink-muted)" }}
+            >
+              Выберите вопрос выше или напишите свой в поле внизу — приведём
+              точные условия из регламента{" "}
+              <strong
+                className="font-medium"
+                style={{ color: "var(--ink-primary)" }}
+              >
                 «{activeEventTitle}»
               </strong>
               .
@@ -104,24 +105,38 @@ export function ChatMessageThread({
               return (
                 <div
                   key={ex.key}
-                  className="rounded-[12px] border border-[#262D35] bg-[#12161A] p-4 shadow-sm space-y-3"
+                  className="rounded-[10px] border p-4 space-y-3"
+                  style={{
+                    backgroundColor: "var(--bg-hover)",
+                    borderColor: "var(--border-hairline)",
+                  }}
                 >
                   {/* Вопрос клиента */}
-                  <div className="flex items-start justify-between gap-2 border-b border-[#21262F] pb-2.5">
-                    <div className="flex items-start gap-2">
-                      <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#E5C378]" />
-                      <p className="text-xs font-semibold leading-snug text-white">
-                        {ex.questionText}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
+                  <div
+                    className="flex items-start justify-between gap-2.5 border-b pb-2.5"
+                    style={{ borderColor: "var(--border-hairline)" }}
+                  >
+                    <p
+                      className="text-xs font-semibold leading-snug"
+                      style={{ color: "var(--ink-primary)" }}
+                    >
+                      {ex.questionText}
+                    </p>
+                    <div className="flex items-center gap-2 shrink-0">
                       {hasManagerReply && (
-                        <Badge variant="ebEmerald" asSlanted={false} className="text-[11px]">
-                          Ответ куратора
-                        </Badge>
+                        <span
+                          className="inline-flex items-center gap-1.5 text-xs font-medium"
+                          style={{ color: "var(--ink-secondary)" }}
+                        >
+                          <StatusDot tone="success" size="sm" />
+                          <span>Куратор</span>
+                        </span>
                       )}
                       {ex.createdAtLabel && (
-                        <span className="text-[11px] text-[#8E95A0] tabular-nums">
+                        <span
+                          className="text-xs tabular-nums"
+                          style={{ color: "var(--ink-muted)" }}
+                        >
                           {ex.createdAtLabel}
                         </span>
                       )}
@@ -130,125 +145,141 @@ export function ChatMessageThread({
 
                   {/* Состояние загрузки */}
                   {ex.isLoading && (
-                    <div className="space-y-2 rounded-[8px] border border-[#262D35] bg-[#0E1116] px-3 py-2.5">
-                      <RotatingStatusText
+                    <div
+                      className="space-y-2 rounded-[6px] border px-3 py-2.5"
+                      style={{
+                        backgroundColor: "var(--bg-surface)",
+                        borderColor: "var(--border-hairline)",
+                      }}
+                    >
+                      <AiStatusText
                         active={true}
                         steps={[
-                          "Изучаем официальный регламент мероприятия...",
-                          "Проверяем тарифы, сроки и условия участия...",
-                          "Формируем точный ответ по документации...",
+                          "Изучаем официальный регламент площадки…",
+                          "Проверяем тарифы, сроки и условия участия…",
+                          "Формируем ответ по документации…",
                         ]}
                         intervalMs={2200}
                       />
-                      <GoldShimmerBar active={true} size="thin" tone="gold" />
+                      <AiProgressBar active={true} size="thin" />
                     </div>
                   )}
 
-                  {/* Ошибка сети */}
+                  {/* Ошибка */}
                   {ex.error && (
-                    <p className="text-xs text-[#F472B6]">{ex.error}</p>
+                    <p
+                      className="text-xs font-medium"
+                      style={{ color: "var(--dot-danger)" }}
+                    >
+                      {ex.error}
+                    </p>
                   )}
 
-                  {/* Ответ ИИ и прикрепленные ответы куратора */}
+                  {/* Ответы */}
                   {!ex.isLoading && (
                     <div className="space-y-3">
                       {ex.answerText && (
-                        <p className="text-xs leading-relaxed text-[#E5E7EB]">
+                        <p
+                          className="text-xs leading-relaxed"
+                          style={{ color: "var(--ink-secondary)" }}
+                        >
                           {ex.answerText}
                         </p>
                       )}
 
-                      {/* Выдержка из регламента (хранится в локальном persist) */}
-                      {ex.sourceQuote && (
-                        <div className="rounded-[8px] border border-[#262D35] border-l-2 border-l-[#E5C378] bg-[#161B22] p-3">
-                          <span className="block font-serif italic text-[11px] font-semibold text-[#E5C378]">
-                            Выдержка из документации организатора:
-                          </span>
-                          <blockquote className="mt-1 text-xs italic leading-relaxed text-[#D1D5DB]">
-                            «{ex.sourceQuote}»
-                          </blockquote>
-                        </div>
-                      )}
-
-                      {/* Прямой ответ персонального менеджера из кабинета */}
                       {ex.managerReplies.map((reply) => (
                         <div
                           key={reply.id}
-                          className="rounded-[10px] border border-[#1E5241] bg-[#0E241E] p-3.5 space-y-1.5"
+                          className="rounded-[8px] border p-3.5 space-y-1.5"
+                          style={{
+                            backgroundColor: "var(--bg-surface)",
+                            borderColor: "var(--border-control)",
+                          }}
                         >
-                          <div className="flex items-center justify-between gap-2 text-[11px]">
-                            <span className="inline-flex items-center gap-1.5 font-semibold text-[#34D399]">
-                              <UserCheck
-                                className="h-3.5 w-3.5 shrink-0"
-                                strokeWidth={2}
-                              />
+                          <div className="flex items-center justify-between gap-2 text-xs">
+                            <span
+                              className="inline-flex items-center gap-1.5 font-semibold"
+                              style={{ color: "var(--ink-primary)" }}
+                            >
+                              <StatusDot tone="success" />
                               <span>Куратор: {cleanManagerName}</span>
                             </span>
                             {reply.createdAtLabel && (
-                              <span className="text-[11px] text-[#A7F3D0]/85 tabular-nums">
+                              <span
+                                className="tabular-nums"
+                                style={{ color: "var(--ink-muted)" }}
+                              >
                                 {reply.createdAtLabel}
                               </span>
                             )}
                           </div>
-                          <p className="whitespace-pre-line text-xs leading-relaxed text-white">
+                          <p
+                            className="whitespace-pre-line text-xs leading-relaxed"
+                            style={{ color: "var(--ink-primary)" }}
+                          >
                             {reply.text}
                           </p>
                         </div>
                       ))}
 
-                      {/* Предложение эскалации куратору (если еще не закрыто ответом менеджера) */}
                       {showEscalateButton && onEscalateQuestion && (
-                        <div className="rounded-[10px] border border-[#7C5A20]/40 bg-[#161B22] p-3.5 space-y-2.5 transition-colors">
-                          <div className="flex items-start gap-2.5">
-                            <HelpCircle
-                              className="h-4 w-4 shrink-0 text-[#E5C378] mt-0.5"
-                              strokeWidth={1.75}
-                            />
-                            <p className="text-xs text-[#D1D5DB] leading-relaxed">
-                              Хотите, чтобы ваш куратор{" "}
-                              <strong className="font-semibold text-white">
-                                {cleanManagerName}
-                              </strong>{" "}
-                              официально уточнила этот вопрос у оргкомитета?
-                            </p>
-                          </div>
-                          <Button
+                        <div
+                          className="rounded-[8px] border p-3.5 space-y-2.5"
+                          style={{
+                            backgroundColor: "var(--bg-surface)",
+                            borderColor: "var(--border-control)",
+                          }}
+                        >
+                          <p
+                            className="text-xs leading-relaxed"
+                            style={{ color: "var(--ink-secondary)" }}
+                          >
+                            Хотите, чтобы ваш куратор{" "}
+                            <strong
+                              className="font-semibold"
+                              style={{ color: "var(--ink-primary)" }}
+                            >
+                              {cleanManagerName}
+                            </strong>{" "}
+                            официально уточнил(а) этот вопрос у оргкомитета?
+                          </p>
+                          <button
                             type="button"
-                            variant="monolith"
-                            size="sm"
                             disabled={ex.isEscalating}
                             onClick={() =>
                               onEscalateQuestion(ex.exchangeId, ex.questionText)
                             }
-                            className="w-full text-xs font-semibold cursor-pointer"
+                            className="ex-btn-cta ex-focus-ring inline-flex h-8 w-full items-center justify-center gap-1.5 px-3 text-xs font-semibold cursor-pointer disabled:opacity-45"
                           >
                             {ex.isEscalating ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#E5C378]" />
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
                             ) : (
-                              <Send
-                                className="h-3.5 w-3.5 text-[#E5C378] monolith-icon"
-                                strokeWidth={2}
-                              />
+                              <Send className="h-3.5 w-3.5" strokeWidth={2} />
                             )}
                             <span>Передать вопрос куратору</span>
-                          </Button>
+                          </button>
                         </div>
                       )}
 
-                      {/* Подтверждение эскалации до ответа менеджера */}
                       {!hasManagerReply && ex.isEscalated && (
-                        <div className="flex items-start gap-2.5 rounded-[10px] border border-[#1E5241] bg-[#0E241E] p-3 text-xs text-[#34D399] leading-relaxed">
-                          <Check
-                            className="h-4 w-4 shrink-0 mt-0.5 text-[#34D399]"
-                            strokeWidth={2.5}
-                          />
+                        <div
+                          className="flex items-start gap-2 rounded-[8px] border p-3 text-xs leading-relaxed"
+                          style={{
+                            backgroundColor: "var(--bg-surface)",
+                            borderColor: "var(--border-hairline)",
+                            color: "var(--ink-secondary)",
+                          }}
+                        >
+                          <StatusDot tone="success" className="mt-1.5" />
                           <span>
                             Вопрос передан куратору (
-                            <strong className="font-semibold text-white">
+                            <strong
+                              className="font-semibold"
+                              style={{ color: "var(--ink-primary)" }}
+                            >
                               {cleanManagerName}
                             </strong>
-                            ). Ответ появится здесь, как только куратор уточнит
-                            детали.
+                            ). Ответ появится прямо здесь.
                           </span>
                         </div>
                       )}
@@ -261,23 +292,33 @@ export function ChatMessageThread({
             {mergedConversation.orphanManagerReplies.map((reply) => (
               <div
                 key={`orphan-${reply.id}`}
-                className="rounded-[12px] border border-[#1E5241] bg-[#0E241E] p-4 space-y-1.5 shadow-sm"
+                className="rounded-[10px] border p-4 space-y-1.5"
+                style={{
+                  backgroundColor: "var(--bg-surface)",
+                  borderColor: "var(--border-control)",
+                }}
               >
-                <div className="flex items-center justify-between gap-2 text-[11px]">
-                  <span className="inline-flex items-center gap-1.5 font-semibold text-[#34D399]">
-                    <UserCheck
-                      className="h-3.5 w-3.5 shrink-0"
-                      strokeWidth={2}
-                    />
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span
+                    className="inline-flex items-center gap-1.5 font-semibold"
+                    style={{ color: "var(--ink-primary)" }}
+                  >
+                    <StatusDot tone="success" />
                     <span>Комментарий куратора ({cleanManagerName})</span>
                   </span>
                   {reply.createdAtLabel && (
-                    <span className="text-[11px] text-[#A7F3D0]/85 tabular-nums">
+                    <span
+                      className="tabular-nums"
+                      style={{ color: "var(--ink-muted)" }}
+                    >
                       {reply.createdAtLabel}
                     </span>
                   )}
                 </div>
-                <p className="whitespace-pre-line text-xs leading-relaxed text-white">
+                <p
+                  className="whitespace-pre-line text-xs leading-relaxed"
+                  style={{ color: "var(--ink-primary)" }}
+                >
                   {reply.text}
                 </p>
               </div>
@@ -286,6 +327,6 @@ export function ChatMessageThread({
         )}
         <div ref={feedEndRef} />
       </section>
-    </>
+    </div>
   );
 }
