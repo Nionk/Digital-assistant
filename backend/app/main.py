@@ -12,7 +12,10 @@ from app.api import auth_router, manager_router, showcase_router
 from app.core.config import settings
 from app.core.database import async_session_maker, engine
 from app.services.ai_client import embedding_client, raw_openai_client
-from app.services.monitoring_job import run_nightly_monitoring_job
+from app.services.monitoring_job import (
+    run_nightly_monitoring_job,
+    run_pdf_retention_cleanup_job,
+)
 from app.services.scraper import recover_stale_scraper_runs
 from app.services.telegram import close_telegram_http_client
 
@@ -48,8 +51,18 @@ async def lifespan(app: FastAPI):
             coalesce=True,
             id="nightly_market_monitoring",
         )
+        scheduler.add_job(
+            run_pdf_retention_cleanup_job,
+            CronTrigger(hour=3, minute=30, timezone=settings.APP_TIMEZONE),
+            max_instances=1,
+            coalesce=True,
+            id="pdf_retention_cleanup",
+        )
         scheduler.start()
-        logger.info("Фоновый планировщик APScheduler успешно запущен (03:00 %s).", settings.APP_TIMEZONE)
+        logger.info(
+            "Фоновый планировщик APScheduler успешно запущен (мониторинг 03:00, очистка PDF 03:30 %s).",
+            settings.APP_TIMEZONE,
+        )
 
     yield
 
