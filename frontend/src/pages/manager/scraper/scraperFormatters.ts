@@ -4,6 +4,7 @@ import type {
   ScraperSourceOut,
 } from "@/api/types";
 import type { CustomSelectOption } from "@/components/ui/custom-select";
+import type { StatusDotTone } from "@/components/ui/status-dot";
 
 export const ADAPTER_LABELS: Record<ScraperAdapterType, string> = {
   html_list: "HTML-список",
@@ -107,32 +108,32 @@ export function formatDurationLabel(
 
 export function getRunStatusMeta(status: ScraperRunStatus): {
   label: string;
-  badgeVariant: "ebEmerald" | "ebAmber" | "ebRose" | "ebBlue";
+  tone: StatusDotTone;
   isActive: boolean;
 } {
   switch (status) {
     case "queued":
       return {
         label: "В очереди",
-        badgeVariant: "ebAmber",
+        tone: "warning",
         isActive: true,
       };
     case "running":
       return {
         label: "Выполняется",
-        badgeVariant: "ebBlue",
+        tone: "accent",
         isActive: true,
       };
     case "completed":
       return {
         label: "Завершён",
-        badgeVariant: "ebEmerald",
+        tone: "success",
         isActive: false,
       };
     case "failed":
       return {
         label: "Ошибка",
-        badgeVariant: "ebRose",
+        tone: "danger",
         isActive: false,
       };
   }
@@ -140,15 +141,15 @@ export function getRunStatusMeta(status: ScraperRunStatus): {
 
 export function getTriggerLabel(triggeredBy: string, dryRun: boolean): {
   label: string;
-  badgeVariant: "ebTeal" | "ebGold" | "surface";
+  isDryRun: boolean;
 } {
   if (dryRun || triggeredBy === "manual_dry_run") {
-    return { label: "Пробный", badgeVariant: "ebTeal" };
+    return { label: "Пробный", isDryRun: true };
   }
   if (triggeredBy === "scheduler") {
-    return { label: "Ночной авто", badgeVariant: "ebGold" };
+    return { label: "Ночной авто", isDryRun: false };
   }
-  return { label: "Ручной", badgeVariant: "surface" };
+  return { label: "Ручной", isDryRun: false };
 }
 
 export function parseMultilineValues(raw: string): string[] {

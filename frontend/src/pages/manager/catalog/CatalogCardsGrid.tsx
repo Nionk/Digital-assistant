@@ -1,23 +1,17 @@
 import type * as React from "react";
 import { motion } from "framer-motion";
-import {
-  MapPin,
-  Globe,
-  Building,
-  ChevronRight,
-  Copy,
-  Check,
-} from "lucide-react";
+import { MapPin, Globe, Copy, Check, ArrowRight } from "lucide-react";
 import type { CatalogEventItemOut } from "@/api/types";
-import { Badge } from "@/components/ui/badge";
+import { StatusDot, type StatusDotTone } from "@/components/ui/status-dot";
 import {
   FORMAT_LABELS,
-  formatCalendarBadge,
+  formatEventCountdown,
+  formatEventDateUnified,
+  pluralizeRu,
 } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 import {
   CATALOG_ROLE_LABELS,
-  CATALOG_ROLE_PILL_CLASSES,
   getEventPriceSummary,
   getEventRoles,
   isPastEvent,
@@ -27,210 +21,330 @@ import { CatalogWarningsBadge } from "./CatalogWarningsBadge";
 interface CatalogCardsGridProps {
   events: CatalogEventItemOut[];
   todayIso: string;
+  cardCols: 2 | 3;
   selectedEventId: number | null;
   copiedEventId: number | null;
   onSelectEvent: (eventId: number) => void;
   onCopyLocation: (e: React.MouseEvent, ev: CatalogEventItemOut) => void;
 }
 
+function resolveStatusMeta(
+  ev: CatalogEventItemOut,
+  isPast: boolean
+): { label: string; tone: StatusDotTone } {
+  if (isPast) {
+    return { label: "Прошло", tone: "neutral" };
+  }
+  if (ev.data_status === "ready") {
+    return { label: "Готово к КП", tone: "success" };
+  }
+  if (ev.data_status === "needs_enrichment") {
+    return { label: "Нужны данные", tone: "warning" };
+  }
+  return { label: "Архив", tone: "neutral" };
+}
+
 export function CatalogCardsGrid({
   events,
   todayIso,
+  cardCols,
   selectedEventId,
   copiedEventId,
   onSelectEvent,
   onCopyLocation,
 }: CatalogCardsGridProps) {
+  const isLarge = cardCols === 2;
+
   return (
     <motion.div
-      key="catalog-cards"
+      key={`catalog-cards-${cardCols}`}
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      transition={{ duration: 0.15, ease: "easeOut" }}
-      className="grid grid-cols-1 gap-3.5 lg:grid-cols-2"
+      transition={{ duration: 0.16, ease: "easeOut" }}
+      className={cn(
+        "grid grid-cols-1 gap-4",
+        isLarge ? "md:grid-cols-2" : "md:grid-cols-2 xl:grid-cols-3"
+      )}
     >
       {events.map((ev) => {
-        const cal = formatCalendarBadge(ev.start_date, ev.end_date);
+        const unifiedDate = formatEventDateUnified(ev.start_date, ev.end_date);
+        const countdown = formatEventCountdown(ev.start_date, ev.end_date);
         const formatLabel = FORMAT_LABELS[ev.event_format] || ev.event_format;
         const locationLabel = ev.is_online ? "Онлайн" : ev.city || "Россия";
         const priceSummary = getEventPriceSummary(ev);
         const roles = getEventRoles(ev);
         const isPast = isPastEvent(ev, todayIso);
         const isSelected = selectedEventId === ev.event_id;
+        const status = resolveStatusMeta(ev, isPast);
+        const fullAddressTitle = ev.is_online
+          ? "Онлайн (клик — скопировать)"
+          : `Клик — скопировать адрес: ${ev.city || ""}${ev.venue ? `, ${ev.venue}` : ""}`;
+
+        const priceColor =
+          priceSummary.minPrice === 0
+            ? "var(--dot-success)"
+            : priceSummary.minPrice === null
+              ? "var(--ink-muted)"
+              : "var(--ink-primary)";
 
         return (
-          <div
+          <article
             key={ev.event_id}
+            role="button"
+            tabIndex={0}
             onClick={() => onSelectEvent(ev.event_id)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                onSelectEvent(ev.event_id);
+              }
+            }}
             className={cn(
-              "group flex flex-col justify-between rounded-[10px] border p-4 shadow-sm transition-all duration-150 active:scale-[0.995] cursor-pointer",
-              isSelected
-                ? "border-[#E5C378] bg-[#1E190E] shadow-[0_0_12px_rgba(229,195,120,0.18)]"
-                : isPast
-                  ? "border-[#21262F] bg-[#12161A]/80 opacity-75 hover:opacity-100 hover:border-[#7C5A20] hover:bg-[#181D24]"
-                  : "border-[#262D35] bg-[#161B22] hover:border-[#7C5A20] hover:bg-[#181D24]"
+              "ex-card-lift ex-focus-ring group flex flex-col justify-between text-left cursor-pointer",
+              isLarge ? "p-5 sm:p-6" : "p-5",
+              isPast && !isSelected && "opacity-70 hover:opacity-100"
             )}
+            style={
+              isSelected
+                ? {
+                  borderColor: "var(--accent)",
+                  boxShadow:
+                    "0 0 0 1px var(--accent-soft), var(--shadow-sheet-hover)",
+                }
+                : undefined
+            }
           >
+            {/* Верхняя и средняя части карточки */}
             <div>
-              <div className="flex items-start gap-3">
-                {/* Календарный листок даты */}
-                <div className="flex min-h-[58px] min-w-[56px] shrink-0 flex-col items-center justify-center rounded-[6px] border border-[#7C5A20]/50 bg-[#12161A] px-2 py-1.5 tabular-nums shadow-inner transition-colors group-hover:border-[#E5C378]">
-                  <span className="text-sm font-bold leading-none text-white">
-                    {cal.dayText}
+              {/* 1. Единая дата + обратный отсчёт слева, минеральный статус справа */}
+              <div
+                className={cn(
+                  "flex items-center justify-between gap-2 tabular-nums",
+                  isLarge ? "text-[13px]" : "text-xs"
+                )}
+              >
+                <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 min-w-0">
+                  <span
+                    className="font-semibold"
+                    style={{ color: "var(--ink-primary)" }}
+                  >
+                    {unifiedDate}
                   </span>
-                  <span className="mt-1 text-[11px] font-semibold uppercase tracking-wider text-white/85 leading-none">
-                    {cal.monthText}
-                  </span>
-                  <span className="mt-1 text-[11px] text-[#8E95A0] leading-none">
-                    {cal.durationText}
+                  <span style={{ color: "var(--border-control)" }}>·</span>
+                  <span
+                    className="truncate"
+                    style={{
+                      color: countdown.isOngoing
+                        ? "var(--dot-success)"
+                        : "var(--ink-muted)",
+                    }}
+                  >
+                    {countdown.countdownLabel}
                   </span>
                 </div>
 
-                {/* Информация о мероприятии */}
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#8E95A0]">
-                    <span className="font-semibold text-[#D1D5DB]">
-                      {formatLabel}
-                    </span>
-                    <span>·</span>
-                    <button
-                      type="button"
-                      onClick={(e) => onCopyLocation(e, ev)}
-                      title={`Клик — скопировать адрес: ${ev.is_online ? "Онлайн" : `${ev.city || ""}${ev.venue ? `, ${ev.venue}` : ""}`}`}
-                      className="group/loc inline-flex items-center gap-1 rounded-[4px] border border-transparent px-1 py-0.5 font-medium text-[#D1D5DB] hover:border-[#7C5A20]/60 hover:bg-[#1E2530] hover:text-[#E5C378] transition-all cursor-pointer"
-                    >
-                      {ev.is_online ? (
-                        <Globe className="h-3 w-3 text-[#529E85]" strokeWidth={1.5} />
-                      ) : (
-                        <MapPin className="h-3 w-3 text-[#8E95A0] group-hover/loc:text-[#E5C378]" strokeWidth={1.5} />
-                      )}
-                      <span>{locationLabel}</span>
-                      {copiedEventId === ev.event_id ? (
-                        <Check className="h-3 w-3 text-[#34D399] shrink-0" />
-                      ) : (
-                        <Copy className="h-2.5 w-2.5 opacity-0 group-hover/loc:opacity-100 text-[#E5C378] shrink-0 transition-opacity" />
-                      )}
-                    </button>
-                    {ev.venue && (
-                      <>
-                        <span>·</span>
-                        <button
-                          type="button"
-                          onClick={(e) => onCopyLocation(e, ev)}
-                          title={`Клик — скопировать адрес площадки: ${ev.city || ""}, ${ev.venue}`}
-                          className="inline-flex items-center gap-1 rounded-[4px] border border-transparent px-1 py-0.5 hover:border-[#7C5A20]/60 hover:bg-[#1E2530] hover:text-[#E5C378] transition-all cursor-pointer text-[#D1D5DB] leading-tight truncate max-w-[220px]"
-                        >
-                          <Building className="h-3 w-3 shrink-0 opacity-70" strokeWidth={1.5} />
-                          <span className="truncate">{ev.venue}</span>
-                        </button>
-                      </>
-                    )}
-                    <div className="ml-auto flex items-center gap-1.5 shrink-0">
-                      {isPast && (
-                        <span className="inline-flex items-center rounded-[4px] border border-[#2A313C] bg-[#12161A] px-1.5 py-0.5 text-[11px] font-medium text-[#8E95A0]">
-                          Прошло
-                        </span>
-                      )}
-                      {ev.data_status === "ready" ? (
-                        <Badge variant="ebEmerald" asSlanted={false} className="text-[11px]">
-                          Готово к КП
-                        </Badge>
-                      ) : ev.data_status === "needs_enrichment" ? (
-                        <Badge variant="ebAmber" asSlanted={false} className="text-[11px]">
-                          Требует обогащения
-                        </Badge>
-                      ) : null}
-                    </div>
-                  </div>
-
-                  <h3
-                    title={ev.canonical_title}
-                    className="mt-1 font-serif text-sm sm:text-[15px] font-semibold leading-snug text-white group-hover:text-[#E5C378] transition-colors line-clamp-1"
-                  >
-                    {ev.canonical_title}
-                  </h3>
-
-                  <p
-                    title={ev.summary}
-                    className="mt-1 text-xs text-[#8E95A0] line-clamp-1 leading-relaxed"
-                  >
-                    {ev.summary}
-                  </p>
-
-                  {ev.missing_data_warnings.length > 0 && (
-                    <div className="mt-1.5">
-                      <CatalogWarningsBadge warnings={ev.missing_data_warnings} />
-                    </div>
-                  )}
-                </div>
+                <span
+                  className="inline-flex items-center gap-1.5 shrink-0 font-medium"
+                  style={{ color: "var(--ink-secondary)" }}
+                >
+                  <StatusDot tone={status.tone} size="md" />
+                  <span>{status.label}</span>
+                </span>
               </div>
 
-              {/* Роли участия и тематические теги */}
-              {(roles.length > 0 || ev.themes.length > 0) && (
-                <div className="mt-2.5 flex flex-wrap gap-1">
-                  {roles.map((role) => (
-                    <span
-                      key={role}
-                      className={cn(
-                        "inline-flex items-center rounded-[4px] border px-1.5 py-0.5 text-[11px] font-medium leading-tight",
-                        CATALOG_ROLE_PILL_CLASSES[role]
-                      )}
-                    >
-                      {CATALOG_ROLE_LABELS[role]}
-                    </span>
-                  ))}
-                  {ev.themes.slice(0, 4).map((t) => (
-                    <span
-                      key={t}
-                      title={t}
-                      className="rounded-[3px] border border-[#262D35] bg-[#12161A] px-1.5 py-0.5 text-[11px] font-serif italic text-[#8E95A0] hover:text-[#E5C378] transition-colors"
-                    >
-                      {t}
-                    </span>
-                  ))}
-                  {ev.themes.length > 4 && (
-                    <span
-                      title={ev.themes.slice(4).join(", ")}
-                      className="rounded-[3px] border border-[#262D35] bg-[#12161A] px-1.5 py-0.5 text-[11px] font-serif italic text-[#E5C378]/90 cursor-help"
-                    >
-                      +{ev.themes.length - 4}
-                    </span>
+              {/* 2. Заголовок площадки */}
+              <h3
+                title={ev.canonical_title}
+                className={cn(
+                  "mt-3 font-semibold tracking-[-0.01em] line-clamp-2 transition-colors duration-150 group-hover:text-[var(--accent)]",
+                  isLarge
+                    ? "text-[17px] leading-[1.32]"
+                    : "text-[15px] leading-[1.35]"
+                )}
+                style={{
+                  color: isSelected ? "var(--accent)" : "var(--ink-primary)",
+                }}
+              >
+                {ev.canonical_title}
+              </h3>
+
+              {/* Локация (с быстрым копированием) · Формат */}
+              <div
+                className={cn(
+                  "mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5",
+                  isLarge ? "text-[13px]" : "text-xs"
+                )}
+                style={{ color: "var(--ink-muted)" }}
+              >
+                <button
+                  type="button"
+                  onClick={(e) => onCopyLocation(e, ev)}
+                  title={fullAddressTitle}
+                  className="ex-focus-ring group/loc -ml-1 inline-flex items-center gap-1 rounded-[4px] px-1 py-0.5 font-medium transition-colors duration-150 hover:bg-[var(--bg-hover)] cursor-pointer max-w-full"
+                  style={{ color: "var(--ink-secondary)" }}
+                >
+                  {ev.is_online ? (
+                    <Globe
+                      className="h-3.5 w-3.5 shrink-0"
+                      style={{ color: "var(--dot-success)" }}
+                      strokeWidth={1.75}
+                    />
+                  ) : (
+                    <MapPin
+                      className="h-3.5 w-3.5 shrink-0"
+                      style={{ color: "var(--ink-muted)" }}
+                      strokeWidth={1.75}
+                    />
                   )}
+                  <span className="truncate">
+                    {locationLabel}
+                    {!ev.is_online && ev.venue ? `, ${ev.venue}` : ""}
+                  </span>
+                  {copiedEventId === ev.event_id ? (
+                    <Check
+                      className="h-3 w-3 shrink-0"
+                      style={{ color: "var(--dot-success)" }}
+                      strokeWidth={2}
+                    />
+                  ) : (
+                    <Copy
+                      className="h-3 w-3 shrink-0 opacity-0 group-hover/loc:opacity-100 transition-opacity duration-150"
+                      style={{ color: "var(--accent)" }}
+                      strokeWidth={1.75}
+                    />
+                  )}
+                </button>
+                <span aria-hidden="true">·</span>
+                <span className="truncate">{formatLabel}</span>
+              </div>
+
+              {/* 3. Суть площадки */}
+              {ev.summary && (
+                <p
+                  title={ev.summary}
+                  className={cn(
+                    "mt-3 leading-[1.5]",
+                    isLarge
+                      ? "text-[13px] line-clamp-3"
+                      : "text-xs line-clamp-2"
+                  )}
+                  style={{ color: "var(--ink-secondary)" }}
+                >
+                  {ev.summary}
+                </p>
+              )}
+
+              {/* Бесрамочные темы и индикатор пропусков (только для неполных карточек) */}
+              {(ev.themes.length > 0 ||
+                (ev.data_status !== "ready" &&
+                  (ev.missing_data_warnings.length > 0 ||
+                    ev.missing_fields_count > 0))) && (
+                  <div className="mt-3 space-y-1.5">
+                    {ev.themes.length > 0 && (
+                      <p
+                        title={ev.themes.join(" · ")}
+                        className={cn(
+                          "truncate",
+                          isLarge ? "text-[13px]" : "text-xs"
+                        )}
+                        style={{ color: "var(--ink-muted)" }}
+                      >
+                        {ev.themes.slice(0, isLarge ? 5 : 4).join(" · ")}
+                        {ev.themes.length > (isLarge ? 5 : 4) && (
+                          <span
+                            className="ml-1 tabular-nums"
+                            style={{ color: "var(--accent)" }}
+                          >
+                            +{ev.themes.length - (isLarge ? 5 : 4)}
+                          </span>
+                        )}
+                      </p>
+                    )}
+
+                  {ev.data_status !== "ready" &&
+                    (ev.missing_data_warnings.length > 0 ||
+                      ev.missing_fields_count > 0) && (
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                        {ev.missing_data_warnings.length > 0 && (
+                          <CatalogWarningsBadge
+                            warnings={ev.missing_data_warnings}
+                          />
+                        )}
+                        {ev.missing_fields_count > 0 && (
+                          <span
+                            title={
+                              ev.missing_fields_labels.join(" • ") ||
+                              `Незаполненных полей: ${ev.missing_fields_count}`
+                            }
+                            className="inline-flex items-center gap-1.5 text-xs tabular-nums"
+                            style={{ color: "var(--ink-muted)" }}
+                          >
+                            <StatusDot tone="warning" size="sm" />
+                            <span>Пропусков: {ev.missing_fields_count}</span>
+                          </span>
+                        )}
+                      </div>
+                    )}
                 </div>
               )}
             </div>
 
-            {/* Нижняя лаконичная сводка: стоимость + индикатор пропусков + кнопка Подробнее */}
-            <div className="mt-3 flex items-center justify-between gap-2 border-t border-[#21262F] pt-2.5 text-xs">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-sans font-bold text-white tabular-nums">
-                  {priceSummary.label}
-                </span>
-                {priceSummary.subLabel && (
-                  <span className="text-[11px] text-[#E5C378]/85">
-                    · {priceSummary.subLabel}
-                  </span>
-                )}
-                {ev.missing_fields_count > 0 && (
+            {/* 4. Подвал карточки: цена + роли слева, тарифы → справа */}
+            <div
+              className="mt-4 flex items-end justify-between gap-3 border-t pt-3.5"
+              style={{ borderColor: "var(--border-hairline)" }}
+            >
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                   <span
-                    title={
-                      ev.missing_fields_labels.join(" • ") ||
-                      `Незаполненных полей: ${ev.missing_fields_count}`
-                    }
-                    className="inline-flex items-center rounded-[4px] border border-[#7C4A19]/60 bg-[#22160C]/80 px-1.5 py-0.5 text-[11px] font-medium text-[#E59837] tabular-nums cursor-help"
+                    className={cn(
+                      "font-semibold tabular-nums",
+                      isLarge ? "text-base" : "text-sm"
+                    )}
+                    style={{ color: priceColor }}
                   >
-                    Пропусков: {ev.missing_fields_count}
+                    {priceSummary.label}
                   </span>
+                  {priceSummary.subLabel && (
+                    <span
+                      className="text-xs truncate"
+                      style={{ color: "var(--ink-muted)" }}
+                    >
+                      · {priceSummary.subLabel}
+                    </span>
+                  )}
+                </div>
+
+                {roles.length > 0 && (
+                  <p
+                    className="mt-0.5 text-xs truncate"
+                    style={{ color: "var(--ink-muted)" }}
+                  >
+                    {roles.map((r) => CATALOG_ROLE_LABELS[r]).join(" · ")}
+                  </p>
                 )}
               </div>
 
-              <span className="inline-flex items-center gap-1 text-[11px] font-serif italic text-[#8E95A0] group-hover:text-[#E5C378] group-hover:translate-x-0.5 transition-all">
-                <span>Тарифы ({ev.tariffs.length})</span>
-                <ChevronRight className="h-3 w-3 text-inherit shrink-0" strokeWidth={2} />
+              <span
+                className="inline-flex items-center gap-1 shrink-0 text-xs font-medium transition-colors duration-150 group-hover:text-[var(--accent)]"
+                style={{ color: "var(--ink-secondary)" }}
+              >
+                <span className="tabular-nums">
+                  {ev.tariffs.length}{" "}
+                  {pluralizeRu(ev.tariffs.length, [
+                    "тариф",
+                    "тарифа",
+                    "тарифов",
+                  ])}
+                </span>
+                <ArrowRight
+                  className="h-3.5 w-3.5 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5"
+                  strokeWidth={1.85}
+                />
               </span>
             </div>
-          </div>
+          </article>
         );
       })}
     </motion.div>

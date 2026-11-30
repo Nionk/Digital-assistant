@@ -7,7 +7,6 @@ import type {
   CatalogEventItemOut,
   CatalogEventsFilterParams,
 } from "@/api/types";
-import { Button } from "@/components/ui/button";
 import { EventDetailsDrawer } from "./EventDetailsDrawer";
 import { EventImportModal } from "./EventImportModal";
 import { ScraperRunModal } from "./ScraperRunModal";
@@ -24,12 +23,22 @@ import { CatalogHeaderAndFilters } from "./catalog/CatalogHeaderAndFilters";
 import { CatalogTable } from "./catalog/CatalogTable";
 import { CatalogCardsGrid } from "./catalog/CatalogCardsGrid";
 
+const CARD_COLS_STORAGE_KEY = "exedra-catalog-card-cols-v1";
+
+function readStoredCardCols(): 2 | 3 {
+  if (typeof window === "undefined") return 3;
+  try {
+    const raw = window.localStorage.getItem(CARD_COLS_STORAGE_KEY);
+    return raw === "2" ? 2 : 3;
+  } catch {
+    return 3;
+  }
+}
+
 /**
  * База площадок (реестр отраслевых мероприятий) в кабинете менеджера.
- * Организована по принципу Progressive Disclosure:
- * 1. Легковесный, неутомительный реестр (таблица / карточки) для быстрого сканирования.
- * 2. Выпадающие фильтры по формату, локации, тематике и сортировке.
- * 3. Детальная боковая шторка по клику на событие для углубленного изучения тарифов.
+ * По умолчанию открывается в просторном карточном виде (3 колонки + режим чтения 2 колонки),
+ * с переключением в компактную таблицу, быстрыми срезами и глобальным PDF drop-zone.
  */
 export function EventsCatalogView() {
   const [searchQuery, setSearchQuery] = React.useState("");
@@ -43,7 +52,8 @@ export function EventsCatalogView() {
   const [sortBy, setSortBy] = React.useState<string>("date_asc");
   const [onlyWithoutPrice, setOnlyWithoutPrice] = React.useState<boolean>(false);
   const [onlyUpcoming, setOnlyUpcoming] = React.useState<boolean>(false);
-  const [viewMode, setViewMode] = React.useState<"table" | "cards">("table");
+  const [viewMode, setViewMode] = React.useState<"table" | "cards">("cards");
+  const [cardCols, setCardCols] = React.useState<2 | 3>(readStoredCardCols);
   const [selectedEventIdForDrawer, setSelectedEventIdForDrawer] =
     React.useState<number | null>(null);
   const [isImportModalOpen, setIsImportModalOpen] = React.useState(false);
@@ -53,6 +63,15 @@ export function EventsCatalogView() {
   const [copiedEventId, setCopiedEventId] = React.useState<number | null>(null);
   const copyTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const dragCounterRef = React.useRef(0);
+
+  const handleCardColsChange = (cols: 2 | 3) => {
+    setCardCols(cols);
+    try {
+      window.localStorage.setItem(CARD_COLS_STORAGE_KEY, String(cols));
+    } catch {
+      // игнорируем недоступность localStorage
+    }
+  };
 
   const isDateRangeInvalid = Boolean(dateFrom && dateTo && dateTo < dateFrom);
 
@@ -292,7 +311,7 @@ export function EventsCatalogView() {
         dragCounterRef.current = 0;
         setIsGlobalDragging(false);
       }}
-      className="relative mx-auto max-w-[1440px] p-4 lg:p-5 space-y-3.5"
+      className="relative mx-auto max-w-[1360px] px-4 py-5 sm:px-6 space-y-4"
     >
       <CatalogHeaderAndFilters
         totalCount={events.length}
@@ -323,59 +342,77 @@ export function EventsCatalogView() {
         sortBy={sortBy}
         onSortByChange={setSortBy}
         onlyWithoutPrice={onlyWithoutPrice}
-        onToggleWithoutPrice={() => setOnlyWithoutPrice((prev) => !prev)}
+        onSetOnlyWithoutPrice={setOnlyWithoutPrice}
         onlyUpcoming={onlyUpcoming}
         onToggleUpcoming={() => setOnlyUpcoming((prev) => !prev)}
         hasActiveFilters={hasActiveFilters}
         onResetFilters={handleResetFilters}
         viewMode={viewMode}
         onViewModeChange={setViewMode}
+        cardCols={cardCols}
+        onCardColsChange={handleCardColsChange}
         onOpenImportModal={() => setIsImportModalOpen(true)}
         onOpenScraperModal={() => setIsScraperModalOpen(true)}
       />
 
       {isLoading ? (
-        <div className="rounded-[12px] border border-[#262D35] bg-[#161B22] p-12 text-center shadow-sm">
-          <div className="mx-auto h-7 w-7 rounded-full border-2 border-[#262D35] border-t-[#E5C378] animate-spin" />
-          <p className="mt-3 font-serif italic text-xs font-semibold text-[#E5C378]">
-            Загрузка реестра отраслевых площадок и актуальных тарифов...
+        <div className="ex-sheet p-12 text-center">
+          <div
+            className="mx-auto h-7 w-7 rounded-full border-2 animate-spin"
+            style={{
+              borderColor: "var(--border-control)",
+              borderTopColor: "var(--accent)",
+            }}
+          />
+          <p
+            className="mt-3 text-xs font-medium"
+            style={{ color: "var(--ink-secondary)" }}
+          >
+            Загрузка базы отраслевых площадок и тарифов...
           </p>
         </div>
       ) : filteredEvents.length === 0 ? (
-        <div className="rounded-[12px] border border-[#21262F] bg-[#0E1116] p-10 text-center shadow-sm">
-          <Compass className="mx-auto h-9 w-9 text-[#E5C378]" strokeWidth={1.5} />
-          <h3 className="mt-3 font-serif italic text-sm font-semibold text-[#E5C378]">
+        <div className="ex-sheet p-10 text-center">
+          <Compass
+            className="mx-auto h-9 w-9"
+            style={{ color: "var(--ink-muted)" }}
+            strokeWidth={1.5}
+          />
+          <h3
+            className="mt-3 text-sm font-semibold"
+            style={{ color: "var(--ink-primary)" }}
+          >
             {onlyUpcoming && hiddenPastCount > 0
               ? "Предстоящих мероприятий по заданным фильтрам нет"
               : "Мероприятия по заданным фильтрам не найдены"}
           </h3>
-          <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-[#8E95A0]">
+          <p
+            className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed"
+            style={{ color: "var(--ink-muted)" }}
+          >
             {onlyUpcoming && hiddenPastCount > 0
-              ? `В архиве найдено прошедших площадок: ${hiddenPastCount}. Вы можете показать их в 1 клик или сбросить все фильтры.`
-              : "Попробуйте смягчить критерии поиска (сбросить тему, формат, роль или отключить фильтр «Без цены»)"}
+              ? `В архиве найдено прошедших площадок: ${hiddenPastCount}. Покажите их в один клик или сбросьте фильтры.`
+              : "Попробуйте смягчить критерии: сбросить тему, формат, роль или переключить срез готовности."}
           </p>
           <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
             {onlyUpcoming && hiddenPastCount > 0 && (
-              <Button
+              <button
                 type="button"
-                variant="outline"
-                size="sm"
                 onClick={() => setOnlyUpcoming(false)}
-                className="cursor-pointer border-[#7C5A20]/60 bg-[#1E190E] text-xs text-[#E5C378] hover:border-[#E5C378] hover:bg-[#261E0F] hover:text-white"
+                className="ex-control ex-focus-ring inline-flex h-8 items-center gap-1.5 px-3 text-xs font-medium cursor-pointer"
+                style={{ color: "var(--ink-primary)" }}
               >
-                <span>Показать прошедшие ({hiddenPastCount})</span>
-              </Button>
+                Показать прошедшие ({hiddenPastCount})
+              </button>
             )}
-            <Button
+            <button
               type="button"
-              variant="monolith"
-              size="sm"
               onClick={handleResetFilters}
-              className="cursor-pointer"
+              className="ex-btn-cta ex-focus-ring inline-flex h-8 items-center gap-1.5 px-3.5 text-xs font-medium cursor-pointer"
             >
-              <RotateCcw className="h-3.5 w-3.5 text-[#E5C378] monolith-icon" strokeWidth={1.75} />
-              <span>Сбросить все фильтры</span>
-            </Button>
+              <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} />
+              <span>Сбросить фильтры</span>
+            </button>
           </div>
         </div>
       ) : (
@@ -396,6 +433,7 @@ export function EventsCatalogView() {
                 key="catalog-cards"
                 events={filteredEvents}
                 todayIso={todayIso}
+                cardCols={cardCols}
                 selectedEventId={selectedEventForDrawer?.event_id ?? null}
                 copiedEventId={copiedEventId}
                 onSelectEvent={setSelectedEventIdForDrawer}
@@ -405,19 +443,23 @@ export function EventsCatalogView() {
           </AnimatePresence>
 
           {onlyUpcoming && hiddenPastCount > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-[#21262F] bg-[#12161A] px-3.5 py-2 text-xs text-[#8E95A0]">
-              <span className="font-serif italic">
+            <div className="ex-sheet flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs">
+              <span style={{ color: "var(--ink-muted)" }}>
                 Скрыто прошедших мероприятий:{" "}
-                <strong className="font-sans not-italic font-semibold text-white tabular-nums">
+                <strong
+                  className="font-semibold tabular-nums"
+                  style={{ color: "var(--ink-primary)" }}
+                >
                   {hiddenPastCount}
                 </strong>
               </span>
               <button
                 type="button"
                 onClick={() => setOnlyUpcoming(false)}
-                className="inline-flex items-center gap-1 rounded-[4px] border border-[#7C5A20]/50 bg-[#1E190E] px-2.5 py-1 text-[11px] font-medium text-[#E5C378] hover:border-[#E5C378] hover:bg-[#261E0F] hover:text-white transition-colors cursor-pointer"
+                className="ex-control ex-focus-ring inline-flex h-7 items-center px-2.5 text-xs font-medium cursor-pointer"
+                style={{ color: "var(--ink-primary)" }}
               >
-                Показать весь архив ({hiddenPastCount})
+                Показать архив ({hiddenPastCount})
               </button>
             </div>
           )}
@@ -450,25 +492,46 @@ export function EventsCatalogView() {
         }}
       />
 
+      {/* Плавное размытие фона при перетаскивании PDF-файла на страницу каталога */}
       <AnimatePresence>
         {isGlobalDragging && !isAnyOverlayOpen && (
           <motion.div
             key="catalog-global-drop-overlay"
-            initial={{ opacity: 0 }}
+            initial={{ opacity: 0.001 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.15 }}
-            className="pointer-events-none fixed inset-0 z-[9990] flex items-center justify-center bg-[#0B0E12]/80 p-6 backdrop-blur-sm"
+            transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
+            className="ex-scrim-modal pointer-events-none fixed inset-0 z-[9990] flex items-center justify-center p-6"
           >
-            <div className="flex max-w-md flex-col items-center justify-center rounded-[12px] border-2 border-dashed border-[#E5C378] bg-[#161B22]/95 px-8 py-10 text-center shadow-[0_20px_50px_rgba(0,0,0,0.85),0_0_24px_rgba(229,195,120,0.18)]">
-              <div className="flex h-12 w-12 items-center justify-center rounded-full border border-[#7C5A20] bg-[#1E190E]">
-                <FileUp className="h-6 w-6 text-[#E5C378]" strokeWidth={1.75} />
+            <div
+              className="ex-sheet flex max-w-md flex-col items-center justify-center px-8 py-10 text-center"
+              style={{
+                borderStyle: "dashed",
+                borderWidth: "2px",
+                borderColor: "var(--accent)",
+                boxShadow: "var(--shadow-modal)",
+              }}
+            >
+              <div
+                className="flex h-12 w-12 items-center justify-center rounded-full"
+                style={{
+                  backgroundColor: "var(--accent-soft)",
+                  color: "var(--accent)",
+                }}
+              >
+                <FileUp className="h-6 w-6" strokeWidth={1.75} />
               </div>
-              <p className="mt-4 font-serif italic text-base font-semibold text-[#E5C378]">
+              <p
+                className="mt-4 text-sm font-semibold"
+                style={{ color: "var(--ink-primary)" }}
+              >
                 Отпустите PDF-брошюру для быстрого импорта площадки
               </p>
-              <p className="mt-1.5 text-xs text-[#8E95A0]">
-                Откроется сборщик досье с уже прикреплённым файлом
+              <p
+                className="mt-1.5 text-xs"
+                style={{ color: "var(--ink-muted)" }}
+              >
+                Откроется окно импорта с уже прикреплённым файлом
               </p>
             </div>
           </motion.div>

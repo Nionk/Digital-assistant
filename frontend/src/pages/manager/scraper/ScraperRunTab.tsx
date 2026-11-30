@@ -17,17 +17,12 @@ import type {
   ScraperSourceKey,
   ScraperSourceOut,
 } from "@/api/types";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import {
-  GoldShimmerBar,
-  RotatingStatusText,
-} from "@/components/ui/ai-shimmer-bar";
+import { AiProgressBar, AiStatusText } from "@/components/ui/ai-shimmer-bar";
 import {
   CustomSelect,
   type CustomSelectOption,
 } from "@/components/ui/custom-select";
-import { cn } from "@/lib/utils";
+import { StatusDot } from "@/components/ui/status-dot";
 import {
   formatDateTimeRu,
   formatDurationLabel,
@@ -79,7 +74,6 @@ export function ScraperRunTab({
 }: ScraperRunTabProps) {
   const runScraperMutation = useRunScraperMutation();
 
-  const [dryRun, setDryRun] = React.useState(false);
   const [maxUrlsInput, setMaxUrlsInput] = React.useState("");
   const [feedback, setFeedback] = React.useState<ScraperFeedbackState | null>(
     null
@@ -102,7 +96,7 @@ export function ScraperRunTab({
     () => [
       {
         value: "all",
-        label: "Все активные площадки (кроме отключенных и ручных)",
+        label: "Все активные площадки (кроме отключённых и ручных)",
         subLabel: `${enabledAutoSources.length} акт.`,
       },
       ...sources.map((src) => ({
@@ -119,7 +113,11 @@ export function ScraperRunTab({
 
   const blockedReason = React.useMemo(() => {
     if (selectedSource === "all") {
-      if (!isLoadingSources && sources.length > 0 && enabledAutoSources.length === 0) {
+      if (
+        !isLoadingSources &&
+        sources.length > 0 &&
+        enabledAutoSources.length === 0
+      ) {
         return "Нет активных автоматических площадок. Включите хотя бы одну площадку на вкладке «Площадки и настройки».";
       }
       return null;
@@ -186,7 +184,7 @@ export function ScraperRunTab({
     try {
       const res = await runScraperMutation.mutateAsync({
         source_key: selectedSource,
-        dry_run: dryRun,
+        dry_run: false,
         max_urls_per_source: parsedMaxUrls.value,
       });
 
@@ -214,9 +212,7 @@ export function ScraperRunTab({
 
       setFeedback({
         tone: "success",
-        title: dryRun
-          ? "Пробный прогон (Dry Run) поставлен в очередь"
-          : "Задача мониторинга поставлена в очередь",
+        title: "Задача мониторинга поставлена в очередь",
         message: res.message,
         statusBadge: "В очереди",
       });
@@ -228,9 +224,9 @@ export function ScraperRunTab({
           "Задача мониторинга уже выполняется в фоне. Дождитесь её завершения.";
         setFeedback({
           tone: "warning",
-          title: "Конфликт запуска (409 Conflict)",
+          title: "Мониторинг уже выполняется",
           message: detail,
-          statusBadge: "Уже запущен",
+          statusBadge: "В работе",
         });
         toast.warning(detail);
         return;
@@ -261,12 +257,29 @@ export function ScraperRunTab({
     ? formatDurationLabel(latestRun.started_at, latestRun.finished_at)
     : null;
 
+  const feedbackToneColor =
+    feedback?.tone === "success"
+      ? "var(--dot-success)"
+      : feedback?.tone === "warning"
+        ? "var(--dot-warning)"
+        : "var(--dot-danger)";
+
   return (
     <div className="space-y-4">
-      <div className="rounded-[8px] border border-[#21262F] bg-[#12161A] p-3.5 space-y-3.5">
+      {/* Панель параметров запуска */}
+      <div
+        className="rounded-[8px] border p-4 space-y-3.5"
+        style={{
+          borderColor: "var(--border-hairline)",
+          backgroundColor: "var(--bg-hover)",
+        }}
+      >
         <div className="grid grid-cols-1 md:grid-cols-[1fr_200px] gap-3 items-start">
           <div>
-            <span className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-[#8E95A0]">
+            <span
+              className="mb-1.5 block text-xs font-medium"
+              style={{ color: "var(--ink-secondary)" }}
+            >
               Цель мониторинга
             </span>
             <CustomSelect<ScraperSourceKey>
@@ -274,6 +287,7 @@ export function ScraperRunTab({
               onChange={onSelectSource}
               options={selectOptions}
               disabled={runScraperMutation.isPending || isLoadingSources}
+              ariaLabel="Цель мониторинга парсера"
               className="w-full"
               buttonClassName="w-full h-9 px-3 text-xs"
               menuClassName="w-full"
@@ -283,7 +297,8 @@ export function ScraperRunTab({
           <div>
             <label
               htmlFor="scraper-max-urls-input"
-              className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-[#8E95A0]"
+              className="mb-1.5 block text-xs font-medium"
+              style={{ color: "var(--ink-secondary)" }}
             >
               Лимит URL (1–50)
             </label>
@@ -301,15 +316,18 @@ export function ScraperRunTab({
               value={maxUrlsInput}
               onChange={(e) => setMaxUrlsInput(e.target.value)}
               disabled={runScraperMutation.isPending}
-              className={cn(
-                "h-9 w-full rounded-[6px] border bg-[#0E1116] px-3 text-xs text-white placeholder:text-[#6B7280] tabular-nums outline-none transition-colors",
-                parsedMaxUrls.valid
-                  ? "border-[#262D35] focus:border-[#E5C378]"
-                  : "border-[#F87171] focus:border-[#F87171]"
-              )}
+              className="ex-input h-9 w-full px-3 text-xs tabular-nums"
+              style={
+                !parsedMaxUrls.valid
+                  ? { borderColor: "var(--dot-danger)" }
+                  : undefined
+              }
             />
             {parsedMaxUrls.error && (
-              <p className="mt-1 text-[11px] text-[#FCA5A5]">
+              <p
+                className="mt-1 text-xs"
+                style={{ color: "var(--dot-danger)" }}
+              >
                 {parsedMaxUrls.error}
               </p>
             )}
@@ -317,57 +335,52 @@ export function ScraperRunTab({
         </div>
 
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-1">
-          <label className="inline-flex items-start gap-2.5 cursor-pointer select-none group">
-            <input
-              type="checkbox"
-              checked={dryRun}
-              onChange={(e) => setDryRun(e.target.checked)}
-              disabled={runScraperMutation.isPending}
-              className="mt-0.5 h-4 w-4 rounded border-[#7C5A20] bg-[#0E1116] accent-[#E5C378] cursor-pointer"
-            />
-            <span className="text-xs leading-snug text-[#D1D5DB] group-hover:text-white transition-colors">
-              <span className="font-medium text-white">
-                Пробный запуск (Dry Run)
-              </span>
-              <span className="block text-[11px] text-[#8E95A0]">
-                Только поиск ссылок, 0 токенов LLM и без сохранения событий в БД
-              </span>
-            </span>
-          </label>
+          <p className="text-xs" style={{ color: "var(--ink-muted)" }}>
+            Новые и обновлённые площадки появятся в базе автоматически после
+            завершения обхода.
+          </p>
 
-          <Button
+          <button
             type="button"
-            variant="monolith"
-            size="sm"
             disabled={!canLaunch}
             onClick={handleRun}
-            className="h-9 px-4 text-xs font-semibold shrink-0 cursor-pointer"
+            className="ex-btn-cta ex-focus-ring inline-flex h-9 items-center justify-center gap-1.5 px-4 text-xs font-medium shrink-0 cursor-pointer"
           >
             {runScraperMutation.isPending ? (
               <>
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#E5C378]" />
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 <span>Запуск...</span>
               </>
             ) : isLatestActive ? (
               <>
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#E5C378]" />
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 <span>Мониторинг в работе...</span>
               </>
             ) : (
               <>
-                <Play className="h-3.5 w-3.5 text-[#E5C378] monolith-icon" />
-                <span>
-                  {dryRun ? "Запустить пробный поиск" : "Запустить парсер"}
-                </span>
+                <Play className="h-3.5 w-3.5" strokeWidth={1.85} />
+                <span>Запустить парсер</span>
               </>
             )}
-          </Button>
+          </button>
         </div>
 
         {blockedReason && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[6px] border border-[#7C4A19] bg-[#22160C] px-3 py-2 text-xs text-[#E59837]">
-            <div className="flex items-center gap-2">
-              <AlertTriangle className="h-4 w-4 shrink-0" />
+          <div
+            className="flex flex-wrap items-center justify-between gap-2.5 rounded-[8px] border border-l-2 px-3.5 py-2.5 text-xs"
+            style={{
+              borderColor: "var(--border-hairline)",
+              borderLeftColor: "var(--dot-warning)",
+              backgroundColor: "var(--bg-surface)",
+              color: "var(--ink-primary)",
+            }}
+          >
+            <div className="flex items-start gap-2">
+              <AlertTriangle
+                className="mt-0.5 h-4 w-4 shrink-0"
+                style={{ color: "var(--dot-warning)" }}
+                strokeWidth={1.75}
+              />
               <span>{blockedReason}</span>
             </div>
             {selectedSourceObj &&
@@ -376,9 +389,10 @@ export function ScraperRunTab({
                 <button
                   type="button"
                   onClick={onSwitchToSourcesTab}
-                  className="inline-flex items-center gap-1 rounded-[4px] border border-[#7C5A20]/70 bg-[#1E190E] px-2 py-1 text-[11px] font-medium text-[#E5C378] hover:border-[#E5C378] hover:text-white transition-colors cursor-pointer"
+                  className="ex-control ex-focus-ring inline-flex h-7 items-center gap-1.5 px-2.5 text-xs font-medium cursor-pointer"
+                  style={{ color: "var(--ink-primary)" }}
                 >
-                  <Settings2 className="h-3 w-3" />
+                  <Settings2 className="h-3.5 w-3.5" strokeWidth={1.75} />
                   <span>К настройкам площадок</span>
                 </button>
               )}
@@ -388,69 +402,91 @@ export function ScraperRunTab({
         {feedback && (
           <div
             role="status"
-            className={
-              feedback.tone === "success"
-                ? "rounded-[8px] border border-[#1E5241] bg-[#0E241E]/90 p-3 text-xs space-y-1"
-                : feedback.tone === "warning"
-                  ? "rounded-[8px] border border-[#7C4A19] bg-[#22160C] p-3 text-xs space-y-1"
-                  : "rounded-[8px] border border-[#EA4335]/40 bg-[#EA4335]/10 p-3 text-xs space-y-1"
-            }
+            className="rounded-[8px] border border-l-2 p-3.5 text-xs space-y-1.5"
+            style={{
+              borderColor: "var(--border-hairline)",
+              borderLeftColor: feedbackToneColor,
+              backgroundColor: "var(--bg-surface)",
+            }}
           >
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 font-semibold">
+              <div
+                className="flex items-center gap-1.5 font-semibold"
+                style={{ color: "var(--ink-primary)" }}
+              >
                 {feedback.tone === "success" ? (
-                  <CheckCircle2 className="h-4 w-4 shrink-0 text-[#34D399]" />
+                  <CheckCircle2
+                    className="h-4 w-4 shrink-0"
+                    style={{ color: "var(--dot-success)" }}
+                  />
                 ) : feedback.tone === "warning" ? (
-                  <AlertTriangle className="h-4 w-4 shrink-0 text-[#E59837]" />
+                  <AlertTriangle
+                    className="h-4 w-4 shrink-0"
+                    style={{ color: "var(--dot-warning)" }}
+                  />
                 ) : (
-                  <AlertCircle className="h-4 w-4 shrink-0 text-[#F87171]" />
+                  <AlertCircle
+                    className="h-4 w-4 shrink-0"
+                    style={{ color: "var(--dot-danger)" }}
+                  />
                 )}
-                <span
-                  className={
-                    feedback.tone === "success"
-                      ? "text-[#34D399]"
-                      : feedback.tone === "warning"
-                        ? "text-[#E59837]"
-                        : "text-[#FCA5A5]"
-                  }
-                >
-                  {feedback.title}
-                </span>
+                <span>{feedback.title}</span>
               </div>
               {feedback.statusBadge && (
-                <Badge
-                  variant={
-                    feedback.tone === "success"
-                      ? "ebEmerald"
-                      : feedback.tone === "warning"
-                        ? "ebAmber"
-                        : "ebRose"
-                  }
-                  asSlanted={false}
-                  className="text-[11px] shrink-0 font-sans not-italic"
+                <span
+                  className="inline-flex items-center gap-1.5 text-xs font-medium shrink-0"
+                  style={{ color: feedbackToneColor }}
                 >
-                  {feedback.statusBadge}
-                </Badge>
+                  <StatusDot
+                    tone={
+                      feedback.tone === "success"
+                        ? "success"
+                        : feedback.tone === "warning"
+                          ? "warning"
+                          : "danger"
+                    }
+                    size="sm"
+                  />
+                  <span>{feedback.statusBadge}</span>
+                </span>
               )}
             </div>
-            <p className="text-[#D1D5DB] leading-relaxed">{feedback.message}</p>
+            <p
+              className="leading-relaxed"
+              style={{ color: "var(--ink-secondary)" }}
+            >
+              {feedback.message}
+            </p>
           </div>
         )}
       </div>
 
       {/* Live-панель последнего/текущего прогона */}
-      <div className="rounded-[8px] border border-[#21262F] bg-[#12161A] p-3.5 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#21262F] pb-2.5">
+      <div
+        className="rounded-[8px] border p-4 space-y-3.5"
+        style={{
+          borderColor: "var(--border-hairline)",
+          backgroundColor: "var(--bg-surface)",
+        }}
+      >
+        <div
+          className="flex flex-wrap items-center justify-between gap-2 border-b pb-3"
+          style={{ borderColor: "var(--border-hairline)" }}
+        >
           <div className="flex items-center gap-2">
             {isLatestActive ? (
-              <span className="relative flex h-2.5 w-2.5">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#34D399] opacity-75" />
-                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-[#34D399]" />
-              </span>
+              <StatusDot tone="success" size="md" pulse />
             ) : (
-              <Radar className="h-4 w-4 text-[#E5C378]" strokeWidth={1.75} />
+              <Radar
+                className="h-4 w-4"
+                style={{ color: "var(--accent)" }}
+                strokeWidth={1.75}
+              />
             )}
-            <h3 className="font-serif italic text-sm font-semibold text-[#E5C378]">
+            <h3
+              className="text-sm font-semibold"
+              style={{ color: "var(--ink-primary)" }}
+            >
               {isLatestActive
                 ? "Текущий прогон (live-обновление)"
                 : "Последний прогон парсера"}
@@ -469,32 +505,48 @@ export function ScraperRunTab({
         </div>
 
         {isLoadingLatestRun && latestRun === undefined ? (
-          <div className="flex items-center justify-center gap-2 py-6 text-xs text-[#8E95A0]">
-            <Loader2 className="h-4 w-4 animate-spin text-[#E5C378]" />
+          <div
+            className="flex items-center justify-center gap-2 py-6 text-xs"
+            style={{ color: "var(--ink-muted)" }}
+          >
+            <Loader2
+              className="h-4 w-4 animate-spin"
+              style={{ color: "var(--accent)" }}
+            />
             <span>Загрузка статуса прогона...</span>
           </div>
         ) : !latestRun ? (
-          <div className="rounded-[6px] border border-[#21262F] bg-[#0E1116] px-4 py-6 text-center text-xs text-[#8E95A0]">
+          <div
+            className="rounded-[8px] border px-4 py-6 text-center text-xs"
+            style={{
+              borderColor: "var(--border-hairline)",
+              backgroundColor: "var(--bg-hover)",
+              color: "var(--ink-muted)",
+            }}
+          >
             Запусков мониторинга ещё не было. Выберите площадку и запустите
             первый обход.
           </div>
         ) : (
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#D1D5DB]">
-              <div>
-                <span className="text-[#8E95A0]">Цель: </span>
-                <span className="font-medium text-white">
+          <div className="space-y-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div style={{ color: "var(--ink-muted)" }}>
+                <span>Цель: </span>
+                <span
+                  className="font-semibold"
+                  style={{ color: "var(--ink-primary)" }}
+                >
                   {resolveSourceTitle(
                     latestRun.target_source_key,
                     sourcesByKey
                   )}
                 </span>
-                <span className="mx-2 text-[#262D35]">|</span>
-                <span className="text-[#8E95A0]">ID прогона: </span>
-                <span className="font-mono text-[#E5C378]">#{latestRun.id}</span>
               </div>
 
-              <div className="text-[11px] text-[#8E95A0] tabular-nums">
+              <div
+                className="text-xs tabular-nums"
+                style={{ color: "var(--ink-muted)" }}
+              >
                 <span>Старт: {formatDateTimeRu(latestRun.started_at)}</span>
                 {latestRun.finished_at && (
                   <span>
@@ -507,9 +559,15 @@ export function ScraperRunTab({
             </div>
 
             {isLatestActive && (
-              <div className="space-y-2 rounded-[8px] border border-[#262D35] bg-[#0E1116] p-3">
+              <div
+                className="space-y-2.5 rounded-[8px] border p-3.5"
+                style={{
+                  borderColor: "var(--border-control)",
+                  backgroundColor: "var(--bg-hover)",
+                }}
+              >
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <RotatingStatusText
+                  <AiStatusText
                     active={isLatestActive}
                     steps={
                       latestRun.status === "queued"
@@ -523,16 +581,19 @@ export function ScraperRunTab({
                               "Фильтруем дубликаты и проверяем досье событий...",
                             ]
                           : [
-                              "Обработка площадок и извлечение регламентов...",
-                              "Сверка хэшей и обновление базы мероприятий...",
+                              "Обработка площадок и извлечение программ…",
+                              "Проверка изменений и обновление карточек…",
                             ]
                     }
                     className="flex-1 min-w-[200px]"
                   />
-                  <div className="flex items-center gap-2 shrink-0 text-[11px] tabular-nums">
-                    <span className="text-[#8E95A0]">
+                  <div
+                    className="flex items-center gap-2 shrink-0 text-xs tabular-nums"
+                    style={{ color: "var(--ink-muted)" }}
+                  >
+                    <span>
                       Площадки:{" "}
-                      <strong className="text-white">
+                      <strong style={{ color: "var(--ink-primary)" }}>
                         {latestRun.sources_done} /{" "}
                         {latestRun.sources_total > 0
                           ? latestRun.sources_total
@@ -540,16 +601,18 @@ export function ScraperRunTab({
                       </strong>
                     </span>
                     {latestRun.sources_total > 0 && (
-                      <span className="rounded-[4px] border border-[#7C5A20]/50 bg-[#1E190E] px-1.5 py-0.5 font-semibold text-[#E5C378]">
+                      <span
+                        className="font-semibold"
+                        style={{ color: "var(--accent)" }}
+                      >
                         {progressPercent}%
                       </span>
                     )}
                   </div>
                 </div>
-                <GoldShimmerBar
+                <AiProgressBar
                   active={isLatestActive}
                   size="md"
-                  tone="emerald-gold"
                   progressPercent={
                     latestRun.sources_total > 0 ? progressPercent : null
                   }
@@ -558,13 +621,29 @@ export function ScraperRunTab({
             )}
 
             {latestRun.status === "failed" && latestRun.error_message && (
-              <div className="flex items-start gap-2 rounded-[6px] border border-[#EA4335]/50 bg-[#EA4335]/10 p-3 text-xs text-[#FCA5A5]">
-                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-[#F87171]" />
+              <div
+                className="flex items-start gap-2 rounded-[8px] border border-l-2 p-3 text-xs"
+                style={{
+                  borderColor: "var(--border-hairline)",
+                  borderLeftColor: "var(--dot-danger)",
+                  backgroundColor: "var(--bg-hover)",
+                }}
+              >
+                <AlertCircle
+                  className="h-4 w-4 shrink-0 mt-0.5"
+                  style={{ color: "var(--dot-danger)" }}
+                />
                 <div className="space-y-0.5">
-                  <div className="font-semibold text-[#FCA5A5]">
+                  <div
+                    className="font-semibold"
+                    style={{ color: "var(--dot-danger)" }}
+                  >
                     Причина сбоя прогона
                   </div>
-                  <div className="text-[#FECACA] break-words">
+                  <div
+                    className="break-words"
+                    style={{ color: "var(--ink-primary)" }}
+                  >
                     {latestRun.error_message}
                   </div>
                 </div>
@@ -573,8 +652,11 @@ export function ScraperRunTab({
 
             <RunMetricsStrip run={latestRun} />
 
-            <div className="space-y-1.5">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-[#8E95A0]">
+            <div className="space-y-2">
+              <div
+                className="text-xs font-medium tabular-nums"
+                style={{ color: "var(--ink-muted)" }}
+              >
                 Детализация по площадкам ({latestRun.source_logs.length})
               </div>
               <SourceLogsBreakdown

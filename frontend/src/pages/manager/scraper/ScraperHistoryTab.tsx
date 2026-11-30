@@ -1,5 +1,5 @@
 import * as React from "react";
-import { AlertCircle, ChevronDown, ChevronUp, History, Loader2 } from "lucide-react";
+import { AlertCircle, ChevronDown, History, Loader2 } from "lucide-react";
 import type { ScraperRunDetailOut, ScraperSourceOut } from "@/api/types";
 import { cn } from "@/lib/utils";
 import {
@@ -36,8 +36,14 @@ export function ScraperHistoryTab({
 
   if (isLoading && runs.length === 0) {
     return (
-      <div className="flex items-center justify-center gap-2 py-8 text-xs text-[#8E95A0]">
-        <Loader2 className="h-4 w-4 animate-spin text-[#E5C378]" />
+      <div
+        className="flex items-center justify-center gap-2 py-8 text-xs"
+        style={{ color: "var(--ink-muted)" }}
+      >
+        <Loader2
+          className="h-4 w-4 animate-spin"
+          style={{ color: "var(--accent)" }}
+        />
         <span>Загрузка истории прогонов...</span>
       </div>
     );
@@ -45,9 +51,19 @@ export function ScraperHistoryTab({
 
   if (runs.length === 0) {
     return (
-      <div className="rounded-[8px] border border-[#21262F] bg-[#12161A] px-4 py-8 text-center">
-        <History className="mx-auto h-7 w-7 text-[#8E95A0]" strokeWidth={1.5} />
-        <p className="mt-2 text-xs text-[#8E95A0]">
+      <div
+        className="rounded-[8px] border px-4 py-8 text-center"
+        style={{
+          borderColor: "var(--border-hairline)",
+          backgroundColor: "var(--bg-hover)",
+        }}
+      >
+        <History
+          className="mx-auto h-7 w-7"
+          style={{ color: "var(--ink-muted)" }}
+          strokeWidth={1.5}
+        />
+        <p className="mt-2 text-xs" style={{ color: "var(--ink-muted)" }}>
           История прогонов пока пуста. Запустите мониторинг на первой вкладке.
         </p>
       </div>
@@ -63,7 +79,11 @@ export function ScraperHistoryTab({
         return (
           <div
             key={run.id}
-            className="rounded-[8px] border border-[#21262F] bg-[#12161A] overflow-hidden"
+            className="rounded-[8px] border overflow-hidden"
+            style={{
+              borderColor: "var(--border-hairline)",
+              backgroundColor: "var(--bg-surface)",
+            }}
           >
             <button
               type="button"
@@ -71,17 +91,17 @@ export function ScraperHistoryTab({
                 setExpandedRunId((prev) => (prev === run.id ? null : run.id))
               }
               aria-expanded={isExpanded}
-              className={cn(
-                "w-full flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 px-3.5 py-2.5 text-left transition-colors cursor-pointer",
-                isExpanded ? "bg-[#161B22]" : "hover:bg-[#161B22]/70"
-              )}
+              className="ex-focus-ring w-full flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 px-3.5 py-3 text-left transition-colors duration-150 hover:bg-[var(--bg-hover)] cursor-pointer"
+              style={{
+                backgroundColor: isExpanded ? "var(--bg-hover)" : undefined,
+              }}
             >
               <div className="min-w-0 space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-mono text-xs font-semibold text-[#E5C378]">
-                    #{run.id}
-                  </span>
-                  <span className="text-xs font-medium text-white truncate">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                  <span
+                    className="text-xs font-semibold truncate"
+                    style={{ color: "var(--ink-primary)" }}
+                  >
                     {resolveSourceTitle(run.target_source_key, sourcesByKey)}
                   </span>
                   <RunStatusBadge status={run.status} />
@@ -91,7 +111,10 @@ export function ScraperHistoryTab({
                   />
                 </div>
 
-                <div className="text-[11px] text-[#8E95A0] tabular-nums">
+                <div
+                  className="text-xs tabular-nums"
+                  style={{ color: "var(--ink-muted)" }}
+                >
                   <span>{formatDateTimeRu(run.started_at)}</span>
                   {run.finished_at && (
                     <span>
@@ -104,49 +127,88 @@ export function ScraperHistoryTab({
               </div>
 
               <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
-                <div className="flex items-center gap-2.5 text-xs tabular-nums">
-                  <span className="text-[#34D399]" title="Создано событий">
-                    +{run.events_created}
+                <div
+                  className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs tabular-nums"
+                  style={{ color: "var(--ink-muted)" }}
+                >
+                  <span>
+                    Новых:{" "}
+                    <strong
+                      style={{
+                        color:
+                          run.events_created > 0
+                            ? "var(--dot-success)"
+                            : "var(--ink-secondary)",
+                      }}
+                    >
+                      {run.events_created}
+                    </strong>
                   </span>
-                  <span className="text-[#60A5FA]" title="Обновлено событий">
-                    ~{run.events_updated}
+                  <span>
+                    Обновл.:{" "}
+                    <strong
+                      style={{
+                        color:
+                          run.events_updated > 0
+                            ? "var(--accent)"
+                            : "var(--ink-secondary)",
+                      }}
+                    >
+                      {run.events_updated}
+                    </strong>
                   </span>
-                  <span
-                    className={
-                      run.errors_count > 0 ? "text-[#FCA5A5]" : "text-[#8E95A0]"
-                    }
-                    title="Ошибки"
-                  >
-                    ош: {run.errors_count}
-                  </span>
+                  {run.errors_count > 0 && (
+                    <span style={{ color: "var(--dot-danger)" }}>
+                      Ошибок: {run.errors_count}
+                    </span>
+                  )}
                 </div>
 
-                {isExpanded ? (
-                  <ChevronUp className="h-4 w-4 text-[#E5C378]" />
-                ) : (
-                  <ChevronDown className="h-4 w-4 text-[#8E95A0]" />
-                )}
+                <ChevronDown
+                  className={cn(
+                    "h-4 w-4 transition-transform duration-200",
+                    isExpanded && "rotate-180"
+                  )}
+                  style={{
+                    color: isExpanded ? "var(--accent)" : "var(--ink-muted)",
+                  }}
+                />
               </div>
             </button>
 
-            {isExpanded && (
-              <div className="border-t border-[#21262F] bg-[#0E1116]/60 p-3 space-y-3">
-                {run.error_message && (
-                  <div className="flex items-start gap-2 rounded-[6px] border border-[#EA4335]/50 bg-[#EA4335]/10 p-2.5 text-xs text-[#FCA5A5]">
-                    <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-[#F87171]" />
-                    <span className="break-words">{run.error_message}</span>
-                  </div>
-                )}
+            <div className="ex-acc" data-open={isExpanded}>
+              <div className="ex-acc-inner">
+                <div
+                  className="border-t p-3.5 space-y-3"
+                  style={{ borderColor: "var(--border-hairline)" }}
+                >
+                  {run.error_message && (
+                    <div
+                      className="flex items-start gap-2 rounded-[6px] border border-l-2 p-2.5 text-xs"
+                      style={{
+                        borderColor: "var(--border-hairline)",
+                        borderLeftColor: "var(--dot-danger)",
+                        backgroundColor: "var(--bg-hover)",
+                        color: "var(--dot-danger)",
+                      }}
+                    >
+                      <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                      <span className="break-words">{run.error_message}</span>
+                    </div>
+                  )}
 
-                <RunMetricsStrip run={run} />
+                  <RunMetricsStrip run={run} />
 
-                <SourceLogsBreakdown
-                  logs={run.source_logs}
-                  isRunning={run.status === "queued" || run.status === "running"}
-                  onOpenEventDetails={onOpenEventDetails}
-                />
+                  <SourceLogsBreakdown
+                    logs={run.source_logs}
+                    isRunning={
+                      run.status === "queued" || run.status === "running"
+                    }
+                    onOpenEventDetails={onOpenEventDetails}
+                  />
+                </div>
               </div>
-            )}
+            </div>
           </div>
         );
       })}

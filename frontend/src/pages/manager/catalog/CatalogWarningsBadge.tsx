@@ -1,4 +1,4 @@
-import { AlertTriangle } from "lucide-react";
+import { StatusDot } from "@/components/ui/status-dot";
 import { humanizeMissingDataWarnings } from "@/lib/warnings";
 import { cn } from "@/lib/utils";
 
@@ -7,7 +7,10 @@ interface CatalogWarningsBadgeProps {
   className?: string;
 }
 
-/** Компактный бейдж недостающих данных площадки со списком подсказок в tooltip. */
+/**
+ * Лаконичный индикатор недостающих данных площадки без рамок и пастельных пилюль.
+ * Полный список подсказок доступен в нативном tooltip по наведению.
+ */
 export function CatalogWarningsBadge({
   warnings,
   className,
@@ -21,12 +24,13 @@ export function CatalogWarningsBadge({
     <span
       title={tooltip}
       className={cn(
-        "inline-flex items-center gap-1 rounded-[4px] border border-[#7C4A19]/70 bg-[#22160C]/80 px-1.5 py-0.5 text-[11px] font-medium text-[#E59837] cursor-help",
+        "inline-flex items-center gap-1.5 text-xs font-medium tabular-nums",
         className
       )}
+      style={{ color: "var(--dot-warning)" }}
     >
-      <AlertTriangle className="h-3 w-3 shrink-0" strokeWidth={1.75} />
-      <span>Недостаёт: {humanized.length}</span>
+      <StatusDot tone="warning" size="sm" />
+      <span>Замечаний: {humanized.length}</span>
     </span>
   );
 }

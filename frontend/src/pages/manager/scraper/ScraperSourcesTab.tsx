@@ -2,7 +2,6 @@ import * as React from "react";
 import {
   AlertCircle,
   ChevronDown,
-  ChevronUp,
   ExternalLink,
   Loader2,
   Pencil,
@@ -26,9 +25,8 @@ import type {
   ScraperSourceOut,
   ScraperSourcePreviewOut,
 } from "@/api/types";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { CustomSelect } from "@/components/ui/custom-select";
+import { StatusDot } from "@/components/ui/status-dot";
 import { cn } from "@/lib/utils";
 import {
   ADAPTER_LABELS,
@@ -249,7 +247,9 @@ export function ScraperSourcesTab({
       maxUrlsNum < 1 ||
       maxUrlsNum > 50
     ) {
-      setFormError("Лимит новых URL за запуск должен быть целым числом от 1 до 50.");
+      setFormError(
+        "Лимит новых URL за запуск должен быть целым числом от 1 до 50."
+      );
       return;
     }
 
@@ -300,7 +300,9 @@ export function ScraperSourcesTab({
                 : formState.isEnabled,
           },
         });
-        toast.success(`Настройки площадки «${updated.display_name}» сохранены.`);
+        toast.success(
+          `Настройки площадки «${updated.display_name}» сохранены.`
+        );
         setFormState(null);
         setPreviewResult(null);
       }
@@ -319,31 +321,44 @@ export function ScraperSourcesTab({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="text-xs text-[#8E95A0]">
+        <div className="text-xs" style={{ color: "var(--ink-muted)" }}>
           Всего площадок в базе:{" "}
-          <strong className="text-white tabular-nums">{sources.length}</strong>
+          <strong
+            className="font-semibold tabular-nums"
+            style={{ color: "var(--ink-primary)" }}
+          >
+            {sources.length}
+          </strong>
         </div>
 
-        <Button
+        <button
           type="button"
-          variant="monolith"
-          size="sm"
           onClick={openCreateForm}
-          className="h-8 px-3 text-xs font-semibold cursor-pointer"
+          className="ex-btn-cta ex-focus-ring inline-flex h-8 items-center gap-1.5 px-3 text-xs font-medium cursor-pointer"
         >
-          <Plus className="h-3.5 w-3.5 text-[#E5C378] monolith-icon" />
+          <Plus className="h-3.5 w-3.5" strokeWidth={1.85} />
           <span>Добавить площадку</span>
-        </Button>
+        </button>
       </div>
 
       {/* Форма создания / редактирования */}
       {formState && (
         <form
           onSubmit={handleSaveForm}
-          className="rounded-[8px] border border-[#7C5A20] bg-[#12161A] p-4 space-y-3.5 shadow-[0_12px_30px_rgba(0,0,0,0.45)]"
+          className="rounded-[8px] border p-4 space-y-3.5"
+          style={{
+            borderColor: "var(--accent)",
+            backgroundColor: "var(--bg-hover)",
+          }}
         >
-          <div className="flex items-center justify-between border-b border-[#21262F] pb-2.5">
-            <h3 className="font-serif italic text-sm font-semibold text-[#E5C378]">
+          <div
+            className="flex items-center justify-between border-b pb-2.5"
+            style={{ borderColor: "var(--border-hairline)" }}
+          >
+            <h3
+              className="text-sm font-semibold"
+              style={{ color: "var(--ink-primary)" }}
+            >
               {formState.mode === "create"
                 ? "Новая площадка мониторинга"
                 : `Редактирование: ${formState.displayName || formState.editingKey}`}
@@ -353,9 +368,10 @@ export function ScraperSourcesTab({
               onClick={closeForm}
               disabled={isFormSubmitting || previewMutation.isPending}
               aria-label="Закрыть форму"
-              className="rounded-[4px] p-1 text-[#8E95A0] hover:bg-[#1E252E] hover:text-white transition-colors"
+              className="ex-control ex-focus-ring flex h-7 w-7 items-center justify-center cursor-pointer disabled:opacity-45"
+              style={{ color: "var(--ink-secondary)" }}
             >
-              <X className="h-4 w-4" />
+              <X className="h-3.5 w-3.5" />
             </button>
           </div>
 
@@ -363,7 +379,8 @@ export function ScraperSourcesTab({
             <div>
               <label
                 htmlFor="source-form-display-name"
-                className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[#8E95A0]"
+                className="mb-1.5 block text-xs font-medium"
+                style={{ color: "var(--ink-secondary)" }}
               >
                 Название площадки *
               </label>
@@ -378,12 +395,15 @@ export function ScraperSourcesTab({
                   )
                 }
                 placeholder="Например, СтройФорум Урал"
-                className="h-9 w-full rounded-[6px] border border-[#262D35] bg-[#0E1116] px-3 text-xs text-white placeholder:text-[#6B7280] outline-none focus:border-[#E5C378]"
+                className="ex-input h-9 w-full px-3 text-xs"
               />
             </div>
 
             <div>
-              <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[#8E95A0]">
+              <span
+                className="mb-1.5 block text-xs font-medium"
+                style={{ color: "var(--ink-secondary)" }}
+              >
                 Тип адаптера
               </span>
               <CustomSelect<ScraperAdapterType>
@@ -404,12 +424,16 @@ export function ScraperSourcesTab({
                 disabled={
                   isFormSubmitting || formState.editingKey === "archdialog"
                 }
+                ariaLabel="Тип адаптера площадки"
                 className="w-full"
                 buttonClassName="w-full h-9 px-3 text-xs"
                 menuClassName="w-full"
               />
               {formState.editingKey === "archdialog" && (
-                <p className="mt-1 text-[10px] text-[#E59837]">
+                <p
+                  className="mt-1 text-xs"
+                  style={{ color: "var(--dot-warning)" }}
+                >
                   Для АрхДиалог (Timepad) тип адаптера заблокирован.
                 </p>
               )}
@@ -419,7 +443,8 @@ export function ScraperSourcesTab({
           <div>
             <label
               htmlFor="source-form-catalog-urls"
-              className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[#8E95A0]"
+              className="mb-1.5 block text-xs font-medium"
+              style={{ color: "var(--ink-secondary)" }}
             >
               URL каталога или RSS (по одному в строке) *
             </label>
@@ -434,225 +459,261 @@ export function ScraperSourcesTab({
                 )
               }
               placeholder="https://example.ru/events/"
-              className="w-full rounded-[6px] border border-[#262D35] bg-[#0E1116] px-3 py-2 text-xs text-white font-mono placeholder:text-[#6B7280] outline-none focus:border-[#E5C378]"
+              className="ex-input w-full px-3 py-2 font-mono text-xs scrollbar-thin"
             />
           </div>
 
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-            <label className="inline-flex items-center gap-2 text-xs text-[#D1D5DB] cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={formState.b2bFilterEnabled}
-                onChange={(e) =>
-                  setFormState((prev) =>
-                    prev
-                      ? { ...prev, b2bFilterEnabled: e.target.checked }
-                      : prev
-                  )
-                }
-                className="h-4 w-4 rounded border-[#7C5A20] bg-[#0E1116] accent-[#E5C378]"
-              />
-              <span>Фильтр B2C</span>
-            </label>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              data-active={formState.b2bFilterEnabled}
+              onClick={() =>
+                setFormState((prev) =>
+                  prev
+                    ? { ...prev, b2bFilterEnabled: !prev.b2bFilterEnabled }
+                    : prev
+                )
+              }
+              className="ex-chip-toggle ex-focus-ring px-2.5 py-1 text-xs font-medium cursor-pointer"
+            >
+              Фильтр B2C
+            </button>
 
-            <label className="inline-flex items-center gap-2 text-xs text-[#D1D5DB] cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={formState.russiaOnlineOnly}
-                onChange={(e) =>
-                  setFormState((prev) =>
-                    prev
-                      ? { ...prev, russiaOnlineOnly: e.target.checked }
-                      : prev
-                  )
-                }
-                className="h-4 w-4 rounded border-[#7C5A20] bg-[#0E1116] accent-[#E5C378]"
-              />
-              <span>Только РФ и онлайн</span>
-            </label>
+            <button
+              type="button"
+              data-active={formState.russiaOnlineOnly}
+              onClick={() =>
+                setFormState((prev) =>
+                  prev
+                    ? { ...prev, russiaOnlineOnly: !prev.russiaOnlineOnly }
+                    : prev
+                )
+              }
+              className="ex-chip-toggle ex-focus-ring px-2.5 py-1 text-xs font-medium cursor-pointer"
+            >
+              Только РФ и онлайн
+            </button>
 
             {formState.adapterType !== "manual_only" && (
-              <label className="inline-flex items-center gap-2 text-xs text-[#D1D5DB] cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={formState.isEnabled}
-                  onChange={(e) =>
-                    setFormState((prev) =>
-                      prev ? { ...prev, isEnabled: e.target.checked } : prev
-                    )
-                  }
-                  className="h-4 w-4 rounded border-[#7C5A20] bg-[#0E1116] accent-[#E5C378]"
-                />
-                <span>Активна в мониторинге</span>
-              </label>
+              <button
+                type="button"
+                data-active={formState.isEnabled}
+                onClick={() =>
+                  setFormState((prev) =>
+                    prev ? { ...prev, isEnabled: !prev.isEnabled } : prev
+                  )
+                }
+                className="ex-chip-toggle ex-focus-ring px-2.5 py-1 text-xs font-medium cursor-pointer"
+              >
+                Активна в мониторинге
+              </button>
             )}
           </div>
 
-          {/* Сворачиваемые расширенные настройки */}
-          <div className="rounded-[6px] border border-[#21262F] bg-[#0E1116]">
+          {/* Сворачиваемые расширенные настройки на чистом CSS .ex-acc */}
+          <div
+            className="rounded-[8px] border overflow-hidden"
+            style={{
+              borderColor: "var(--border-hairline)",
+              backgroundColor: "var(--bg-surface)",
+            }}
+          >
             <button
               type="button"
               onClick={() => setShowAdvanced((prev) => !prev)}
-              className="flex w-full items-center justify-between px-3 py-2 text-xs font-medium text-[#D1D5DB] hover:text-[#E5C378] transition-colors cursor-pointer"
+              aria-expanded={showAdvanced}
+              className="ex-focus-ring flex w-full items-center justify-between px-3.5 py-2.5 text-xs font-medium transition-colors hover:bg-[var(--bg-hover)] cursor-pointer"
+              style={{ color: "var(--ink-secondary)" }}
             >
-              <span>Расширенные настройки (regex, Jina Reader, лимиты)</span>
-              {showAdvanced ? (
-                <ChevronUp className="h-4 w-4" />
-              ) : (
-                <ChevronDown className="h-4 w-4" />
-              )}
+              <span>Расширенные настройки (фильтры URL, обход, лимиты)</span>
+              <ChevronDown
+                className={cn(
+                  "h-4 w-4 transition-transform duration-200",
+                  showAdvanced && "rotate-180"
+                )}
+              />
             </button>
 
-            {showAdvanced && (
-              <div className="border-t border-[#21262F] p-3 space-y-3">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <label
-                      htmlFor="source-form-key"
-                      className="mb-1 block text-[11px] font-medium text-[#8E95A0]"
-                    >
-                      Ключ площадки (source_key)
-                    </label>
-                    <input
-                      id="source-form-key"
-                      type="text"
-                      value={formState.sourceKey}
-                      disabled={formState.mode === "edit"}
-                      onChange={(e) =>
-                        setFormState((prev) =>
-                          prev ? { ...prev, sourceKey: e.target.value } : prev
-                        )
-                      }
-                      placeholder="Авто из названия"
-                      className="h-8 w-full rounded-[6px] border border-[#262D35] bg-[#12161A] px-2.5 text-xs font-mono text-white placeholder:text-[#6B7280] disabled:opacity-50 outline-none focus:border-[#E5C378]"
-                    />
+            <div className="ex-acc" data-open={showAdvanced}>
+              <div className="ex-acc-inner">
+                <div
+                  className="border-t p-3.5 space-y-3"
+                  style={{ borderColor: "var(--border-hairline)" }}
+                >
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label
+                        htmlFor="source-form-key"
+                        className="mb-1 block text-xs"
+                        style={{ color: "var(--ink-muted)" }}
+                      >
+                        Ключ источника
+                      </label>
+                      <input
+                        id="source-form-key"
+                        type="text"
+                        value={formState.sourceKey}
+                        disabled={formState.mode === "edit"}
+                        onChange={(e) =>
+                          setFormState((prev) =>
+                            prev ? { ...prev, sourceKey: e.target.value } : prev
+                          )
+                        }
+                        placeholder="Авто из названия"
+                        className="ex-input h-8 w-full px-2.5 font-mono text-xs disabled:opacity-50"
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="source-form-encoding"
+                        className="mb-1 block text-xs"
+                        style={{ color: "var(--ink-muted)" }}
+                      >
+                        Кодировка страницы
+                      </label>
+                      <input
+                        id="source-form-encoding"
+                        type="text"
+                        value={formState.encoding}
+                        onChange={(e) =>
+                          setFormState((prev) =>
+                            prev ? { ...prev, encoding: e.target.value } : prev
+                          )
+                        }
+                        placeholder="utf-8"
+                        className="ex-input h-8 w-full px-2.5 font-mono text-xs"
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="source-form-max-urls"
+                        className="mb-1 block text-xs"
+                        style={{ color: "var(--ink-muted)" }}
+                      >
+                        Макс. новых URL (1–50)
+                      </label>
+                      <input
+                        id="source-form-max-urls"
+                        type="number"
+                        min={1}
+                        max={50}
+                        value={formState.maxUrlsPerRun}
+                        onChange={(e) =>
+                          setFormState((prev) =>
+                            prev
+                              ? { ...prev, maxUrlsPerRun: e.target.value }
+                              : prev
+                          )
+                        }
+                        className="ex-input h-8 w-full px-2.5 text-xs tabular-nums"
+                      />
+                    </div>
                   </div>
 
-                  <div>
-                    <label
-                      htmlFor="source-form-encoding"
-                      className="mb-1 block text-[11px] font-medium text-[#8E95A0]"
-                    >
-                      Кодировка (encoding)
-                    </label>
-                    <input
-                      id="source-form-encoding"
-                      type="text"
-                      value={formState.encoding}
-                      onChange={(e) =>
-                        setFormState((prev) =>
-                          prev ? { ...prev, encoding: e.target.value } : prev
-                        )
-                      }
-                      placeholder="utf-8"
-                      className="h-8 w-full rounded-[6px] border border-[#262D35] bg-[#12161A] px-2.5 text-xs font-mono text-white outline-none focus:border-[#E5C378]"
-                    />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label
+                        htmlFor="source-form-card-patterns"
+                        className="mb-1 block text-xs"
+                        style={{ color: "var(--ink-muted)" }}
+                      >
+                        Regex-паттерны карточек (1 на строку)
+                      </label>
+                      <textarea
+                        id="source-form-card-patterns"
+                        rows={2}
+                        value={formState.cardPatternsText}
+                        onChange={(e) =>
+                          setFormState((prev) =>
+                            prev
+                              ? { ...prev, cardPatternsText: e.target.value }
+                              : prev
+                          )
+                        }
+                        placeholder="/events/\d+"
+                        className="ex-input w-full px-2.5 py-1.5 font-mono text-xs scrollbar-thin"
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="source-form-exclude-patterns"
+                        className="mb-1 block text-xs"
+                        style={{ color: "var(--ink-muted)" }}
+                      >
+                        Regex-исключения (1 на строку)
+                      </label>
+                      <textarea
+                        id="source-form-exclude-patterns"
+                        rows={2}
+                        value={formState.excludePatternsText}
+                        onChange={(e) =>
+                          setFormState((prev) =>
+                            prev
+                              ? { ...prev, excludePatternsText: e.target.value }
+                              : prev
+                          )
+                        }
+                        placeholder="/archive/"
+                        className="ex-input w-full px-2.5 py-1.5 font-mono text-xs scrollbar-thin"
+                      />
+                    </div>
                   </div>
 
-                  <div>
-                    <label
-                      htmlFor="source-form-max-urls"
-                      className="mb-1 block text-[11px] font-medium text-[#8E95A0]"
-                    >
-                      Макс. новых URL за прогон (1–50)
-                    </label>
-                    <input
-                      id="source-form-max-urls"
-                      type="number"
-                      min={1}
-                      max={50}
-                      value={formState.maxUrlsPerRun}
-                      onChange={(e) =>
-                        setFormState((prev) =>
-                          prev
-                            ? { ...prev, maxUrlsPerRun: e.target.value }
-                            : prev
-                        )
-                      }
-                      className="h-8 w-full rounded-[6px] border border-[#262D35] bg-[#12161A] px-2.5 text-xs tabular-nums text-white outline-none focus:border-[#E5C378]"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label
-                      htmlFor="source-form-card-patterns"
-                      className="mb-1 block text-[11px] font-medium text-[#8E95A0]"
-                    >
-                      Regex-паттерны карточек (1 на строку)
-                    </label>
-                    <textarea
-                      id="source-form-card-patterns"
-                      rows={2}
-                      value={formState.cardPatternsText}
-                      onChange={(e) =>
-                        setFormState((prev) =>
-                          prev
-                            ? { ...prev, cardPatternsText: e.target.value }
-                            : prev
-                        )
-                      }
-                      placeholder="/events/\d+"
-                      className="w-full rounded-[6px] border border-[#262D35] bg-[#12161A] px-2.5 py-1.5 text-xs font-mono text-white placeholder:text-[#6B7280] outline-none focus:border-[#E5C378]"
-                    />
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="source-form-exclude-patterns"
-                      className="mb-1 block text-[11px] font-medium text-[#8E95A0]"
-                    >
-                      Regex-исключения (1 на строку)
-                    </label>
-                    <textarea
-                      id="source-form-exclude-patterns"
-                      rows={2}
-                      value={formState.excludePatternsText}
-                      onChange={(e) =>
-                        setFormState((prev) =>
-                          prev
-                            ? { ...prev, excludePatternsText: e.target.value }
-                            : prev
-                        )
-                      }
-                      placeholder="/archive/"
-                      className="w-full rounded-[6px] border border-[#262D35] bg-[#12161A] px-2.5 py-1.5 text-xs font-mono text-white placeholder:text-[#6B7280] outline-none focus:border-[#E5C378]"
-                    />
-                  </div>
-                </div>
-
-                <label className="inline-flex items-center gap-2 text-xs text-[#D1D5DB] cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={formState.useJinaReader}
-                    onChange={(e) =>
+                  <button
+                    type="button"
+                    data-active={formState.useJinaReader}
+                    onClick={() =>
                       setFormState((prev) =>
                         prev
-                          ? { ...prev, useJinaReader: e.target.checked }
+                          ? { ...prev, useJinaReader: !prev.useJinaReader }
                           : prev
                       )
                     }
-                    className="h-4 w-4 rounded border-[#7C5A20] bg-[#12161A] accent-[#E5C378]"
-                  />
-                  <span>Обход через Jina Reader (r.jina.ai)</span>
-                </label>
+                    className="ex-chip-toggle ex-focus-ring px-2.5 py-1 text-xs font-medium cursor-pointer"
+                  >
+                    Обход через внешний парсер страниц
+                  </button>
+                </div>
               </div>
-            )}
+            </div>
           </div>
 
           {formError && (
-            <div className="flex items-start gap-2 rounded-[6px] border border-[#EA4335]/50 bg-[#EA4335]/10 p-2.5 text-xs text-[#FCA5A5]">
-              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-[#F87171]" />
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-[8px] border border-l-2 p-2.5 text-xs"
+              style={{
+                borderColor: "var(--border-hairline)",
+                borderLeftColor: "var(--dot-danger)",
+                backgroundColor: "var(--bg-surface)",
+                color: "var(--dot-danger)",
+              }}
+            >
+              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
               <span>{formError}</span>
             </div>
           )}
 
           {/* Результат Preview */}
           {previewResult && (
-            <div className="rounded-[6px] border border-[#262D35] bg-[#0E1116] p-3 space-y-2.5">
+            <div
+              className="rounded-[8px] border p-3.5 space-y-2.5"
+              style={{
+                borderColor: "var(--border-hairline)",
+                backgroundColor: "var(--bg-surface)",
+              }}
+            >
               {previewResult.total_catalog_urls > 1 && (
-                <div className="rounded-[4px] border border-[#7C5A20]/50 bg-[#1E190E] px-2.5 py-1.5 text-[11px] text-[#E5C378]">
+                <div
+                  className="rounded-[6px] px-2.5 py-1.5 text-xs"
+                  style={{
+                    backgroundColor: "var(--accent-soft)",
+                    color: "var(--accent)",
+                  }}
+                >
                   Проверен 1-й URL из {previewResult.total_catalog_urls}:{" "}
                   <span className="font-mono break-all">
                     {previewResult.checked_url}
@@ -661,54 +722,57 @@ export function ScraperSourcesTab({
               )}
 
               {previewResult.error ? (
-                <div className="flex items-start gap-2 text-xs text-[#FCA5A5]">
-                  <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-[#F87171]" />
+                <div
+                  className="flex items-start gap-2 text-xs"
+                  style={{ color: "var(--dot-danger)" }}
+                >
+                  <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
                   <span>{previewResult.error}</span>
                 </div>
               ) : (
                 <>
-                  <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <Badge
-                      variant="ebEmerald"
-                      asSlanted={false}
-                      className="text-[11px] font-sans not-italic"
-                    >
-                      Найдено: {previewResult.discovered_count}
-                    </Badge>
-                    <Badge
-                      variant="surface"
-                      asSlanted={false}
-                      className="text-[11px] font-sans not-italic"
-                    >
-                      Отсеяно B2C: {previewResult.rejected_b2c}
-                    </Badge>
-                    <Badge
-                      variant="surface"
-                      asSlanted={false}
-                      className="text-[11px] font-sans not-italic"
-                    >
-                      Не РФ/онлайн: {previewResult.rejected_geo}
-                    </Badge>
+                  <div
+                    className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums"
+                    style={{ color: "var(--ink-secondary)" }}
+                  >
+                    <span className="inline-flex items-center gap-1.5 font-medium">
+                      <StatusDot tone="success" size="sm" />
+                      <span>Найдено: {previewResult.discovered_count}</span>
+                    </span>
+                    <span style={{ color: "var(--ink-muted)" }}>
+                      · Отсеяно B2C: {previewResult.rejected_b2c}
+                    </span>
+                    <span style={{ color: "var(--ink-muted)" }}>
+                      · Не РФ/онлайн: {previewResult.rejected_geo}
+                    </span>
                   </div>
 
                   {previewResult.sample_candidates.length === 0 ? (
-                    <p className="text-xs text-[#8E95A0]">
+                    <p
+                      className="text-xs"
+                      style={{ color: "var(--ink-muted)" }}
+                    >
                       Подходящих ссылок на первой странице не обнаружено.
                       Проверьте URL каталога или regex-фильтры.
                     </p>
                   ) : (
-                    <ul className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                    <ul className="space-y-1.5 max-h-48 overflow-y-auto pr-1 scrollbar-thin">
                       {previewResult.sample_candidates.map((cand, idx) => (
                         <li
                           key={`${cand.url}-${idx}`}
-                          className="rounded-[4px] border border-[#21262F] bg-[#12161A] px-2.5 py-1.5 text-xs"
+                          className="rounded-[6px] border px-3 py-2 text-xs"
+                          style={{
+                            borderColor: "var(--border-hairline)",
+                            backgroundColor: "var(--bg-hover)",
+                          }}
                         >
                           <div className="flex items-center justify-between gap-2">
                             <a
                               href={cand.url}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 font-medium text-[#E5C378] hover:underline truncate"
+                              className="inline-flex items-center gap-1 font-medium hover:underline truncate"
+                              style={{ color: "var(--accent)" }}
                             >
                               <span className="truncate">
                                 {cand.title || cand.url}
@@ -716,20 +780,25 @@ export function ScraperSourcesTab({
                               <ExternalLink className="h-3 w-3 shrink-0" />
                             </a>
                             {cand.is_digest && (
-                              <Badge
-                                variant="ebGold"
-                                asSlanted={false}
-                                className="text-[10px] shrink-0 font-sans not-italic"
+                              <span
+                                className="shrink-0 text-xs font-medium"
+                                style={{ color: "var(--ink-muted)" }}
                               >
                                 Дайджест
-                              </Badge>
+                              </span>
                             )}
                           </div>
-                          <div className="text-[10px] font-mono text-[#8E95A0] truncate">
+                          <div
+                            className="font-mono text-xs truncate"
+                            style={{ color: "var(--ink-muted)" }}
+                          >
                             {cand.url}
                           </div>
                           {cand.snippet && (
-                            <p className="mt-0.5 text-[11px] text-[#D1D5DB] line-clamp-2">
+                            <p
+                              className="mt-0.5 text-xs line-clamp-2"
+                              style={{ color: "var(--ink-secondary)" }}
+                            >
                               {cand.snippet}
                             </p>
                           )}
@@ -742,14 +811,16 @@ export function ScraperSourcesTab({
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#21262F] pt-3">
-            <Button
+          <div
+            className="flex flex-wrap items-center justify-between gap-2 border-t pt-3"
+            style={{ borderColor: "var(--border-hairline)" }}
+          >
+            <button
               type="button"
-              variant="outline"
-              size="sm"
               disabled={previewMutation.isPending || isFormSubmitting}
               onClick={handlePreview}
-              className="border-[#7C5A20]/60 bg-[#1E190E] text-xs text-[#E5C378] hover:border-[#E5C378] hover:bg-[#261E0F] hover:text-white cursor-pointer"
+              className="ex-control ex-focus-ring inline-flex h-8 items-center gap-1.5 px-3 text-xs font-medium cursor-pointer disabled:opacity-45"
+              style={{ color: "var(--ink-primary)" }}
             >
               {previewMutation.isPending ? (
                 <>
@@ -758,33 +829,30 @@ export function ScraperSourcesTab({
                 </>
               ) : (
                 <>
-                  <Search className="h-3.5 w-3.5" />
-                  <span>Проверить ссылки (0 токенов)</span>
+                  <Search className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  <span>Проверить ссылки</span>
                 </>
               )}
-            </Button>
+            </button>
 
             <div className="flex items-center gap-2">
-              <Button
+              <button
                 type="button"
-                variant="outline"
-                size="sm"
                 onClick={closeForm}
                 disabled={isFormSubmitting}
-                className="border-[#262D35] bg-[#0E1116] text-xs text-[#D1D5DB] hover:border-[#E5C378] hover:text-white"
+                className="ex-control ex-focus-ring inline-flex h-8 items-center px-3 text-xs font-medium cursor-pointer disabled:opacity-45"
+                style={{ color: "var(--ink-primary)" }}
               >
                 Отмена
-              </Button>
-              <Button
+              </button>
+              <button
                 type="submit"
-                variant="monolith"
-                size="sm"
                 disabled={isFormSubmitting}
-                className="text-xs font-semibold px-4 cursor-pointer"
+                className="ex-btn-cta ex-focus-ring inline-flex h-8 items-center gap-1.5 px-3.5 text-xs font-medium cursor-pointer"
               >
                 {isFormSubmitting ? (
                   <>
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[#E5C378]" />
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
                     <span>Сохранение...</span>
                   </>
                 ) : formState.mode === "create" ? (
@@ -792,7 +860,7 @@ export function ScraperSourcesTab({
                 ) : (
                   "Сохранить изменения"
                 )}
-              </Button>
+              </button>
             </div>
           </div>
         </form>
@@ -800,12 +868,25 @@ export function ScraperSourcesTab({
 
       {/* Список всех площадок */}
       {isLoading ? (
-        <div className="flex items-center justify-center gap-2 py-8 text-xs text-[#8E95A0]">
-          <Loader2 className="h-4 w-4 animate-spin text-[#E5C378]" />
+        <div
+          className="flex items-center justify-center gap-2 py-8 text-xs"
+          style={{ color: "var(--ink-muted)" }}
+        >
+          <Loader2
+            className="h-4 w-4 animate-spin"
+            style={{ color: "var(--accent)" }}
+          />
           <span>Загрузка площадок...</span>
         </div>
       ) : sources.length === 0 ? (
-        <div className="rounded-[8px] border border-[#21262F] bg-[#12161A] p-6 text-center text-xs text-[#8E95A0]">
+        <div
+          className="rounded-[8px] border p-6 text-center text-xs"
+          style={{
+            borderColor: "var(--border-hairline)",
+            backgroundColor: "var(--bg-hover)",
+            color: "var(--ink-muted)",
+          }}
+        >
           Список площадок пуст. Добавьте первую площадку мониторинга.
         </div>
       ) : (
@@ -815,70 +896,62 @@ export function ScraperSourcesTab({
             const extraUrlsCount = Math.max(0, src.catalog_urls.length - 1);
             const isConfirmingDelete = confirmDeleteKey === src.source_key;
 
+            const featureParts = [
+              src.is_builtin ? "Встроенная" : "Пользовательская",
+              ADAPTER_LABELS[src.adapter_type],
+              src.b2b_filter_enabled ? "B2C-фильтр" : null,
+              src.russia_online_only ? "РФ/онлайн" : null,
+              src.use_jina_reader ? "Внешний парсер" : null,
+              `лимит: ${src.max_urls_per_run} URL`,
+            ].filter(Boolean);
+
             return (
               <div
                 key={src.source_key}
                 className={cn(
-                  "rounded-[8px] border bg-[#12161A] p-3 transition-colors",
-                  src.is_enabled || isManual
-                    ? "border-[#21262F]"
-                    : "border-[#21262F]/70 opacity-80"
+                  "rounded-[8px] border p-3.5 transition-opacity duration-150",
+                  !src.is_enabled && !isManual && "opacity-70"
                 )}
+                style={{
+                  borderColor: "var(--border-hairline)",
+                  backgroundColor: "var(--bg-surface)",
+                }}
               >
-                <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2.5">
+                <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
                   <div className="min-w-0 space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-sm font-semibold text-white">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                      <StatusDot
+                        tone={
+                          isManual
+                            ? "neutral"
+                            : src.is_enabled
+                              ? "success"
+                              : "danger"
+                        }
+                        size="md"
+                      />
+                      <span
+                        className="text-sm font-semibold"
+                        style={{ color: "var(--ink-primary)" }}
+                      >
                         {src.display_name}
                       </span>
-                      <span className="text-[11px] font-mono text-[#8E95A0]">
-                        ({src.source_key})
-                      </span>
-                      <Badge
-                        variant={src.is_builtin ? "ebGold" : "ebBlue"}
-                        asSlanted={false}
-                        className="text-[10px] font-sans not-italic"
-                      >
-                        {src.is_builtin ? "Встроенная" : "Пользовательская"}
-                      </Badge>
-                      <Badge
-                        variant="surface"
-                        asSlanted={false}
-                        className="text-[10px] font-sans not-italic"
-                      >
-                        {ADAPTER_LABELS[src.adapter_type]}
-                      </Badge>
                       {!isManual && !src.is_enabled && (
-                        <Badge
-                          variant="ebRose"
-                          asSlanted={false}
-                          className="text-[10px] font-sans not-italic"
+                        <span
+                          className="text-xs font-medium"
+                          style={{ color: "var(--dot-danger)" }}
                         >
-                          Отключена
-                        </Badge>
+                          · Отключена
+                        </span>
                       )}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                      {src.b2b_filter_enabled && (
-                        <span className="rounded-[4px] border border-[#262D35] bg-[#0E1116] px-1.5 py-0.5 text-[#D1D5DB]">
-                          B2C-фильтр
-                        </span>
-                      )}
-                      {src.russia_online_only && (
-                        <span className="rounded-[4px] border border-[#262D35] bg-[#0E1116] px-1.5 py-0.5 text-[#D1D5DB]">
-                          РФ/онлайн
-                        </span>
-                      )}
-                      {src.use_jina_reader && (
-                        <span className="rounded-[4px] border border-[#262D35] bg-[#0E1116] px-1.5 py-0.5 text-[#D1D5DB]">
-                          Jina Reader
-                        </span>
-                      )}
-                      <span className="rounded-[4px] border border-[#262D35] bg-[#0E1116] px-1.5 py-0.5 text-[#8E95A0] tabular-nums">
-                        лимит: {src.max_urls_per_run} URL
-                      </span>
-                    </div>
+                    <p
+                      className="text-xs tabular-nums"
+                      style={{ color: "var(--ink-muted)" }}
+                    >
+                      {featureParts.join(" · ")}
+                    </p>
 
                     {src.catalog_urls[0] && (
                       <div className="flex flex-wrap items-center gap-1.5 text-xs">
@@ -886,15 +959,19 @@ export function ScraperSourcesTab({
                           href={src.catalog_urls[0]}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-[#E5C378] hover:underline truncate max-w-[420px]"
+                          className="inline-flex items-center gap-1 font-mono text-xs hover:underline truncate max-w-[420px]"
+                          style={{ color: "var(--accent)" }}
                         >
-                          <span className="truncate">{src.catalog_urls[0]}</span>
+                          <span className="truncate">
+                            {src.catalog_urls[0]}
+                          </span>
                           <ExternalLink className="h-3 w-3 shrink-0" />
                         </a>
                         {extraUrlsCount > 0 && (
                           <span
                             title={src.catalog_urls.slice(1).join("\n")}
-                            className="rounded-[4px] border border-[#7C5A20]/50 bg-[#1E190E] px-1.5 py-0.5 text-[10px] font-semibold text-[#E5C378] tabular-nums"
+                            className="text-xs font-medium tabular-nums cursor-help"
+                            style={{ color: "var(--ink-muted)" }}
                           >
                             +{extraUrlsCount}
                           </span>
@@ -910,18 +987,14 @@ export function ScraperSourcesTab({
                         <button
                           type="button"
                           disabled={togglingKey === src.source_key}
+                          data-active={src.is_enabled}
                           onClick={() => handleToggleEnabled(src)}
-                          className={cn(
-                            "inline-flex items-center gap-1 rounded-[6px] border px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer disabled:opacity-50",
-                            src.is_enabled
-                              ? "border-[#1E5241] bg-[#0E241E] text-[#34D399] hover:border-[#34D399]"
-                              : "border-[#262D35] bg-[#0E1116] text-[#8E95A0] hover:border-[#E5C378] hover:text-white"
-                          )}
+                          className="ex-chip-toggle ex-focus-ring inline-flex h-7 items-center gap-1 px-2.5 text-xs font-medium cursor-pointer disabled:opacity-45"
                         >
                           {togglingKey === src.source_key ? (
                             <Loader2 className="h-3 w-3 animate-spin" />
                           ) : (
-                            <Power className="h-3 w-3" />
+                            <Power className="h-3 w-3" strokeWidth={1.75} />
                           )}
                           <span>{src.is_enabled ? "Вкл" : "Выкл"}</span>
                         </button>
@@ -935,9 +1008,10 @@ export function ScraperSourcesTab({
                               ? "Перейти к запуску этой площадки"
                               : "Сначала включите площадку"
                           }
-                          className="inline-flex items-center gap-1 rounded-[6px] border border-[#7C5A20]/60 bg-[#1E190E] px-2.5 py-1 text-[11px] font-medium text-[#E5C378] hover:border-[#E5C378] hover:bg-[#261E0F] hover:text-white transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                          className="ex-control ex-focus-ring inline-flex h-7 items-center gap-1 px-2.5 text-xs font-medium cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                          style={{ color: "var(--ink-primary)" }}
                         >
-                          <Play className="h-3 w-3" />
+                          <Play className="h-3 w-3" strokeWidth={1.75} />
                           <span>Запустить</span>
                         </button>
                       </>
@@ -946,9 +1020,10 @@ export function ScraperSourcesTab({
                     <button
                       type="button"
                       onClick={() => openEditForm(src)}
-                      className="inline-flex items-center gap-1 rounded-[6px] border border-[#262D35] bg-[#0E1116] px-2.5 py-1 text-[11px] font-medium text-[#D1D5DB] hover:border-[#E5C378] hover:text-white transition-colors cursor-pointer"
+                      className="ex-control ex-focus-ring inline-flex h-7 items-center gap-1 px-2.5 text-xs font-medium cursor-pointer"
+                      style={{ color: "var(--ink-primary)" }}
                     >
-                      <Pencil className="h-3 w-3" />
+                      <Pencil className="h-3 w-3" strokeWidth={1.75} />
                       <span>Изменить</span>
                     </button>
 
@@ -956,23 +1031,33 @@ export function ScraperSourcesTab({
                       <button
                         type="button"
                         onClick={() => setConfirmDeleteKey(src.source_key)}
-                        className="inline-flex items-center gap-1 rounded-[6px] border border-[#EA4335]/40 bg-[#EA4335]/10 px-2.5 py-1 text-[11px] font-medium text-[#FCA5A5] hover:border-[#F87171] hover:text-white transition-colors cursor-pointer"
+                        className="ex-btn-ghost ex-focus-ring inline-flex h-7 items-center gap-1 px-2 text-xs font-medium hover:text-[var(--dot-danger)] cursor-pointer"
                       >
-                        <Trash2 className="h-3 w-3" />
+                        <Trash2 className="h-3 w-3" strokeWidth={1.75} />
                         <span>Удалить</span>
                       </button>
                     )}
 
                     {!src.is_builtin && isConfirmingDelete && (
-                      <div className="inline-flex items-center gap-1 rounded-[6px] border border-[#EA4335]/60 bg-[#2A1215] px-2 py-1">
-                        <span className="text-[11px] text-[#FCA5A5]">
+                      <div
+                        className="inline-flex items-center gap-1.5 rounded-[6px] border px-2 py-1"
+                        style={{
+                          borderColor: "var(--dot-danger)",
+                          backgroundColor: "var(--bg-hover)",
+                        }}
+                      >
+                        <span
+                          className="text-xs font-medium"
+                          style={{ color: "var(--dot-danger)" }}
+                        >
                           Удалить?
                         </span>
                         <button
                           type="button"
                           disabled={deleteMutation.isPending}
                           onClick={() => handleConfirmDelete(src)}
-                          className="rounded-[4px] bg-[#DC2626] px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-[#EF4444] cursor-pointer disabled:opacity-50"
+                          className="ex-focus-ring rounded-[4px] px-2 py-0.5 text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
+                          style={{ backgroundColor: "var(--dot-danger)" }}
                         >
                           Да
                         </button>
@@ -980,7 +1065,8 @@ export function ScraperSourcesTab({
                           type="button"
                           disabled={deleteMutation.isPending}
                           onClick={() => setConfirmDeleteKey(null)}
-                          className="rounded-[4px] border border-[#262D35] bg-[#12161A] px-2 py-0.5 text-[10px] text-[#D1D5DB] hover:text-white cursor-pointer"
+                          className="ex-control ex-focus-ring px-2 py-0.5 text-xs cursor-pointer"
+                          style={{ color: "var(--ink-primary)" }}
                         >
                           Нет
                         </button>
