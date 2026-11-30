@@ -28,7 +28,7 @@ import {
 interface CatalogHeaderAndFiltersProps {
   totalCount: number;
   filteredCount: number;
-  earlyBirdCount: number;
+  withoutPriceCount: number;
   upcomingCount: number;
   hiddenPastCount: number;
   roleCounts: Record<string, number>;
@@ -53,8 +53,8 @@ interface CatalogHeaderAndFiltersProps {
   isDateRangeInvalid: boolean;
   sortBy: string;
   onSortByChange: (value: string) => void;
-  onlyEarlyBird: boolean;
-  onToggleEarlyBird: () => void;
+  onlyWithoutPrice: boolean;
+  onToggleWithoutPrice: () => void;
   onlyUpcoming: boolean;
   onToggleUpcoming: () => void;
   hasActiveFilters: boolean;
@@ -68,7 +68,7 @@ interface CatalogHeaderAndFiltersProps {
 export function CatalogHeaderAndFilters({
   totalCount,
   filteredCount,
-  earlyBirdCount,
+  withoutPriceCount,
   upcomingCount,
   hiddenPastCount,
   roleCounts,
@@ -93,8 +93,8 @@ export function CatalogHeaderAndFilters({
   isDateRangeInvalid,
   sortBy,
   onSortByChange,
-  onlyEarlyBird,
-  onToggleEarlyBird,
+  onlyWithoutPrice,
+  onToggleWithoutPrice,
   onlyUpcoming,
   onToggleUpcoming,
   hasActiveFilters,
@@ -124,7 +124,7 @@ export function CatalogHeaderAndFilters({
             </span>
           </div>
           <p className="mt-0.5 font-serif italic text-xs leading-relaxed text-[#8E95A0]">
-            Каталог конференций, форумов и круглых столов с актуальными тарифами организаторов и скидками Early Bird
+            Каталог конференций, форумов и круглых столов с актуальными тарифами организаторов
           </p>
         </div>
 
@@ -182,7 +182,7 @@ export function CatalogHeaderAndFilters({
         </div>
       </div>
 
-      {/* Интерактивная строка фильтрации: Формат, Локация, Тематика, Статус, Период, Сортировка, Early Bird и Вид */}
+      {/* Интерактивная строка фильтрации: Формат, Локация, Тематика, Статус, Период, Сортировка, Без цены и Вид */}
       <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-[#21262F] pt-2.5 text-xs">
         <div className="flex flex-wrap items-center gap-2">
           {/* Селектор формата */}
@@ -322,13 +322,15 @@ export function CatalogHeaderAndFilters({
             <span>Только предстоящие ({upcomingCount})</span>
           </button>
 
-          {/* Быстрый фильтр: Только Early Bird */}
+          {/* Быстрый фильтр: Без цены */}
           <button
             type="button"
-            onClick={onToggleEarlyBird}
+            onClick={onToggleWithoutPrice}
+            aria-pressed={onlyWithoutPrice}
+            title="Показать только площадки без тарифов с известной стоимостью"
             className={cn(
               "inline-flex items-center gap-1.5 rounded-[4px] px-2.5 py-1 text-xs font-serif italic transition-all duration-150 select-none cursor-pointer outline-none",
-              onlyEarlyBird
+              onlyWithoutPrice
                 ? "border border-[#E5C378] bg-[#261E0F] text-[#E5C378] font-bold shadow-[0_0_8px_rgba(229,195,120,0.2)]"
                 : "border border-[#262D35] bg-[#12161A] text-[#8E95A0] hover:border-[#38414F] hover:text-white"
             )}
@@ -339,12 +341,7 @@ export function CatalogHeaderAndFilters({
             >
               ✦
             </span>
-            <span>Только со скидкой Early Bird</span>
-            {onlyEarlyBird && (
-              <span className="ml-0.5 rounded bg-[#E5C378]/20 px-1.5 py-0.5 text-[11px] text-[#E5C378]">
-                {earlyBirdCount}
-              </span>
-            )}
+            <span>Без цены ({withoutPriceCount})</span>
           </button>
 
           {/* Быстрый сброс фильтров */}

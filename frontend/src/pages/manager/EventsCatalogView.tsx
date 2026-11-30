@@ -7,7 +7,6 @@ import type {
   CatalogEventItemOut,
   CatalogEventsFilterParams,
 } from "@/api/types";
-import { useManagerStore } from "@/store/useManagerStore";
 import { Button } from "@/components/ui/button";
 import { EventDetailsDrawer } from "./EventDetailsDrawer";
 import { EventImportModal } from "./EventImportModal";
@@ -18,6 +17,7 @@ import {
   buildThemeMultiOptions,
   filterAndSortCatalogEvents,
   getTodayIsoDate,
+  isEventWithoutPrice,
   isPastEvent,
 } from "./catalog/catalogUtils";
 import { CatalogHeaderAndFilters } from "./catalog/CatalogHeaderAndFilters";
@@ -41,7 +41,7 @@ export function EventsCatalogView() {
   const [dateFrom, setDateFrom] = React.useState<string>("");
   const [dateTo, setDateTo] = React.useState<string>("");
   const [sortBy, setSortBy] = React.useState<string>("date_asc");
-  const [onlyEarlyBird, setOnlyEarlyBird] = React.useState<boolean>(false);
+  const [onlyWithoutPrice, setOnlyWithoutPrice] = React.useState<boolean>(false);
   const [onlyUpcoming, setOnlyUpcoming] = React.useState<boolean>(false);
   const [viewMode, setViewMode] = React.useState<"table" | "cards">("table");
   const [selectedEventIdForDrawer, setSelectedEventIdForDrawer] =
@@ -72,9 +72,6 @@ export function EventsCatalogView() {
   }, [selectedDataStatus, dateFrom, dateTo, isDateRangeInvalid]);
 
   const { data, isLoading } = useManagerEventsCatalog(true, catalogFilters);
-
-  const catalogTargetEventId = useManagerStore((s) => s.catalogTargetEventId);
-  const setCatalogTargetEventId = useManagerStore((s) => s.setCatalogTargetEventId);
 
   const events = React.useMemo(() => data?.events || [], [data?.events]);
 
@@ -109,41 +106,6 @@ export function EventsCatalogView() {
     }, 2000);
   };
 
-  // Автоматическое открытие шторки площадки при переходе из дедлайнов Early Bird
-  React.useEffect(() => {
-    if (!catalogTargetEventId || isLoading) return;
-    const target = events.find((e) => e.event_id === catalogTargetEventId);
-    if (target) {
-      if (selectedFormat !== "all" && target.event_format !== selectedFormat) {
-        setSelectedFormat("all");
-      }
-      if (searchQuery.trim().length > 0) {
-        setSearchQuery("");
-      }
-      setSelectedEventIdForDrawer(target.event_id);
-      setCatalogTargetEventId(null);
-      return;
-    }
-    // Если событие отфильтровано серверными фильтрами каталога, сбрасываем их перед открытием
-    if (selectedDataStatus !== "all" || dateFrom || dateTo) {
-      setSelectedDataStatus("all");
-      setDateFrom("");
-      setDateTo("");
-      return;
-    }
-    setCatalogTargetEventId(null);
-  }, [
-    catalogTargetEventId,
-    events,
-    isLoading,
-    selectedFormat,
-    searchQuery,
-    selectedDataStatus,
-    dateFrom,
-    dateTo,
-    setCatalogTargetEventId,
-  ]);
-
   const cityOptions = React.useMemo(
     () => buildCityMultiOptions(events),
     [events]
@@ -156,8 +118,8 @@ export function EventsCatalogView() {
 
   const todayIso = getTodayIsoDate();
 
-  const earlyBirdCount = React.useMemo(
-    () => events.filter((e) => e.tariffs.some((t) => t.savings > 0)).length,
+  const withoutPriceCount = React.useMemo(
+    () => events.filter(isEventWithoutPrice).length,
     [events]
   );
 
@@ -188,7 +150,7 @@ export function EventsCatalogView() {
         selectedRole,
         selectedCities,
         selectedThemes,
-        onlyEarlyBird,
+        onlyWithoutPrice,
         onlyUpcoming: false,
         searchQuery,
         sortBy,
@@ -200,7 +162,7 @@ export function EventsCatalogView() {
       selectedRole,
       selectedCities,
       selectedThemes,
-      onlyEarlyBird,
+      onlyWithoutPrice,
       searchQuery,
       sortBy,
       todayIso,
@@ -232,7 +194,7 @@ export function EventsCatalogView() {
     selectedDataStatus !== "all" ||
     Boolean(dateFrom) ||
     Boolean(dateTo) ||
-    onlyEarlyBird ||
+    onlyWithoutPrice ||
     onlyUpcoming;
 
   const handleResetFilters = () => {
@@ -245,12 +207,12 @@ export function EventsCatalogView() {
     setDateFrom("");
     setDateTo("");
     setSortBy("date_asc");
-    setOnlyEarlyBird(false);
+    setOnlyWithoutPrice(false);
     setOnlyUpcoming(false);
   };
 
   const isAnyOverlayOpen =
-    isImportModalOpen || isScraperModalOpen || Boolean(selectedEventForDrawer);
+    isImportModalOpen || isScraperModalOpen || selectedEventIdForDrawer !== null;
 
   React.useEffect(() => {
     if (isAnyOverlayOpen) {
@@ -335,7 +297,7 @@ export function EventsCatalogView() {
       <CatalogHeaderAndFilters
         totalCount={events.length}
         filteredCount={filteredEvents.length}
-        earlyBirdCount={earlyBirdCount}
+        withoutPriceCount={withoutPriceCount}
         upcomingCount={upcomingCount}
         hiddenPastCount={hiddenPastCount}
         roleCounts={roleCounts}
@@ -360,8 +322,8 @@ export function EventsCatalogView() {
         isDateRangeInvalid={isDateRangeInvalid}
         sortBy={sortBy}
         onSortByChange={setSortBy}
-        onlyEarlyBird={onlyEarlyBird}
-        onToggleEarlyBird={() => setOnlyEarlyBird((prev) => !prev)}
+        onlyWithoutPrice={onlyWithoutPrice}
+        onToggleWithoutPrice={() => setOnlyWithoutPrice((prev) => !prev)}
         onlyUpcoming={onlyUpcoming}
         onToggleUpcoming={() => setOnlyUpcoming((prev) => !prev)}
         hasActiveFilters={hasActiveFilters}
@@ -390,7 +352,7 @@ export function EventsCatalogView() {
           <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-[#8E95A0]">
             {onlyUpcoming && hiddenPastCount > 0
               ? `В архиве найдено прошедших площадок: ${hiddenPastCount}. Вы можете показать их в 1 клик или сбросить все фильтры.`
-              : "Попробуйте смягчить критерии поиска (сбросить тему, формат, роль или отключить фильтр Early Bird)"}
+              : "Попробуйте смягчить критерии поиска (сбросить тему, формат, роль или отключить фильтр «Без цены»)"}
           </p>
           <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
             {onlyUpcoming && hiddenPastCount > 0 && (
@@ -464,7 +426,8 @@ export function EventsCatalogView() {
 
       <EventDetailsDrawer
         event={selectedEventForDrawer}
-        isOpen={Boolean(selectedEventForDrawer)}
+        eventId={selectedEventIdForDrawer}
+        isOpen={selectedEventIdForDrawer !== null}
         onClose={() => setSelectedEventIdForDrawer(null)}
       />
 

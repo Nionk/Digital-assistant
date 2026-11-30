@@ -13,14 +13,12 @@ import { Badge } from "@/components/ui/badge";
 import {
   FORMAT_LABELS,
   formatCalendarBadge,
-  formatRub,
 } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 import {
   CATALOG_ROLE_LABELS,
   CATALOG_ROLE_PILL_CLASSES,
   getEventPriceSummary,
-  getEventMaxSavings,
   getEventRoles,
   isPastEvent,
 } from "./catalogUtils";
@@ -57,7 +55,6 @@ export function CatalogCardsGrid({
         const formatLabel = FORMAT_LABELS[ev.event_format] || ev.event_format;
         const locationLabel = ev.is_online ? "Онлайн" : ev.city || "Россия";
         const priceSummary = getEventPriceSummary(ev);
-        const { savings } = getEventMaxSavings(ev);
         const roles = getEventRoles(ev);
         const isPast = isPastEvent(ev, todayIso);
         const isSelected = selectedEventId === ev.event_id;
@@ -204,7 +201,7 @@ export function CatalogCardsGrid({
               )}
             </div>
 
-            {/* Нижняя лаконичная сводка: стоимость + Early Bird + кнопка Подробнее */}
+            {/* Нижняя лаконичная сводка: стоимость + индикатор пропусков + кнопка Подробнее */}
             <div className="mt-3 flex items-center justify-between gap-2 border-t border-[#21262F] pt-2.5 text-xs">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-sans font-bold text-white tabular-nums">
@@ -215,10 +212,16 @@ export function CatalogCardsGrid({
                     · {priceSummary.subLabel}
                   </span>
                 )}
-                {savings > 0 && (
-                  <Badge variant="ebEmerald" asSlanted={false} className="text-[11px]">
-                    Выгода {formatRub(savings)}
-                  </Badge>
+                {ev.missing_fields_count > 0 && (
+                  <span
+                    title={
+                      ev.missing_fields_labels.join(" • ") ||
+                      `Незаполненных полей: ${ev.missing_fields_count}`
+                    }
+                    className="inline-flex items-center rounded-[4px] border border-[#7C4A19]/60 bg-[#22160C]/80 px-1.5 py-0.5 text-[11px] font-medium text-[#E59837] tabular-nums cursor-help"
+                  >
+                    Пропусков: {ev.missing_fields_count}
+                  </span>
                 )}
               </div>
 

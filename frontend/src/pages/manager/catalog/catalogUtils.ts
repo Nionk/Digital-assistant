@@ -17,16 +17,19 @@ export const DATA_STATUS_OPTIONS = [
   { value: "needs_enrichment", label: "Требуют обогащения" },
 ];
 
-export const ROLE_FILTER_OPTIONS: { value: "all" | ParticipationRole; label: string }[] = [
+export const ROLE_FILTER_OPTIONS: {
+  value: "all" | ParticipationRole;
+  label: string;
+}[] = [
   { value: "all", label: "Все роли" },
   { value: "speaker", label: "Спикер" },
-  { value: "delegate", label: "Делегат" },
+  { value: "delegate", label: "Посетитель" },
   { value: "sponsor", label: "Стенд" },
 ];
 
 export const CATALOG_ROLE_LABELS: Record<ParticipationRole, string> = {
   speaker: "Спикер",
-  delegate: "Делегат",
+  delegate: "Посетитель",
   sponsor: "Стенд",
 };
 
@@ -47,7 +50,8 @@ export const SORT_OPTIONS = [
   { value: "date_desc", label: "Поздние по дате" },
   { value: "price_asc", label: "Сначала доступные (по цене)" },
   { value: "price_desc", label: "Сначала премиальные (по цене)" },
-  { value: "savings_desc", label: "Выгода Early Bird" },
+  { value: "missing_desc", label: "Больше незаполненных полей" },
+  { value: "missing_asc", label: "Сначала заполненные" },
 ];
 
 /** Возвращает сегодняшнюю локальную дату в формате YYYY-MM-DD. */
@@ -67,6 +71,11 @@ export function isPastEvent(
   return ev.end_date < todayIso;
 }
 
+/** Проверяет, что у мероприятия нет ни одного тарифа с известной стоимостью. */
+export function isEventWithoutPrice(ev: CatalogEventItemOut): boolean {
+  return ev.tariffs.every((t) => t.price === null);
+}
+
 /** Возвращает уникальные роли участия мероприятия в каноническом порядке. */
 export function getEventRoles(ev: CatalogEventItemOut): ParticipationRole[] {
   const present = new Set(ev.tariffs.map((t) => t.participation_role));
@@ -75,9 +84,9 @@ export function getEventRoles(ev: CatalogEventItemOut): ParticipationRole[] {
 
 export function getEventMinPrice(ev: CatalogEventItemOut): number | null {
   return ev.tariffs.reduce<number | null>((acc, t) => {
-    if (t.actual_price === null) return acc;
-    if (acc === null) return t.actual_price;
-    return Math.min(acc, t.actual_price);
+    if (t.price === null) return acc;
+    if (acc === null) return t.price;
+    return Math.min(acc, t.price);
   }, null);
 }
 
@@ -96,11 +105,11 @@ export interface EventPriceSummary {
  */
 export function getEventPriceSummary(ev: CatalogEventItemOut): EventPriceSummary {
   const minPrice = getEventMinPrice(ev);
-  const hasFreeTariff = ev.tariffs.some((t) => t.actual_price === 0);
+  const hasFreeTariff = ev.tariffs.some((t) => t.price === 0);
   const hasPaidTariff = ev.tariffs.some(
-    (t) => t.actual_price !== null && t.actual_price > 0
+    (t) => t.price !== null && t.price > 0
   );
-  const hasOnRequestTariff = ev.tariffs.some((t) => t.actual_price === null);
+  const hasOnRequestTariff = ev.tariffs.some((t) => t.price === null);
 
   if (minPrice === null) {
     return {
@@ -132,21 +141,6 @@ export function getEventPriceSummary(ev: CatalogEventItemOut): EventPriceSummary
     label: formatMinPrice(minPrice),
     subLabel,
   };
-}
-
-export function getEventMaxSavings(ev: CatalogEventItemOut): {
-  savings: number;
-  deadline: string | null;
-} {
-  let max = 0;
-  let deadline: string | null = null;
-  for (const t of ev.tariffs) {
-    if (t.savings > max) {
-      max = t.savings;
-      deadline = t.early_bird_deadline;
-    }
-  }
-  return { savings: max, deadline };
 }
 
 export function buildCityMultiOptions(
@@ -187,7 +181,7 @@ export interface CatalogFilterCriteria {
   selectedRole: string;
   selectedCities: string[];
   selectedThemes: string[];
-  onlyEarlyBird: boolean;
+  onlyWithoutPrice: boolean;
   onlyUpcoming: boolean;
   searchQuery: string;
   sortBy: string;
@@ -203,7 +197,7 @@ export function filterAndSortCatalogEvents(
     selectedRole,
     selectedCities,
     selectedThemes,
-    onlyEarlyBird,
+    onlyWithoutPrice,
     onlyUpcoming,
     searchQuery,
     sortBy,
@@ -234,7 +228,7 @@ export function filterAndSortCatalogEvents(
       const matchesTheme = selectedThemes.some((t) => ev.themes.includes(t));
       if (!matchesTheme) return false;
     }
-    if (onlyEarlyBird && !ev.tariffs.some((t) => t.savings > 0)) {
+    if (onlyWithoutPrice && !isEventWithoutPrice(ev)) {
       return false;
     }
     const q = searchQuery.trim().toLowerCase();
@@ -272,11 +266,23 @@ export function filterAndSortCatalogEvents(
       const pB = getEventMinPrice(b) ?? -1;
       return pB - pA || a.start_date.localeCompare(b.start_date);
     }
-    if (sortBy === "savings_desc") {
+    if (sortBy === "missing_desc") {
+      const missingDiff = b.missing_fields_count - a.missing_fields_count;
+      if (missingDiff !== 0) return missingDiff;
+      const noPriceA = isEventWithoutPrice(a) ? 1 : 0;
+      const noPriceB = isEventWithoutPrice(b) ? 1 : 0;
+      if (noPriceA !== noPriceB) return noPriceB - noPriceA;
       if (pastA !== pastB) return pastA - pastB;
-      const sA = getEventMaxSavings(a).savings;
-      const sB = getEventMaxSavings(b).savings;
-      return sB - sA || a.start_date.localeCompare(b.start_date);
+      return a.start_date.localeCompare(b.start_date);
+    }
+    if (sortBy === "missing_asc") {
+      const missingDiff = a.missing_fields_count - b.missing_fields_count;
+      if (missingDiff !== 0) return missingDiff;
+      const noPriceA = isEventWithoutPrice(a) ? 1 : 0;
+      const noPriceB = isEventWithoutPrice(b) ? 1 : 0;
+      if (noPriceA !== noPriceB) return noPriceA - noPriceB;
+      if (pastA !== pastB) return pastA - pastB;
+      return a.start_date.localeCompare(b.start_date);
     }
     return 0;
   });

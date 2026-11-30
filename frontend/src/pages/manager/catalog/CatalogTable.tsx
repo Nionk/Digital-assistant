@@ -12,8 +12,6 @@ import { Badge } from "@/components/ui/badge";
 import {
   FORMAT_LABELS,
   formatCalendarBadge,
-  formatDateShort,
-  formatRub,
   pluralizeRu,
 } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
@@ -21,7 +19,6 @@ import {
   CATALOG_ROLE_LABELS,
   CATALOG_ROLE_PILL_CLASSES,
   getEventPriceSummary,
-  getEventMaxSavings,
   getEventRoles,
   isPastEvent,
 } from "./catalogUtils";
@@ -61,7 +58,7 @@ export function CatalogTable({
               <th className="py-2.5 px-3 font-semibold">Мероприятие и темы</th>
               <th className="py-2.5 px-3 font-semibold w-44">Формат и город</th>
               <th className="py-2.5 px-3 font-semibold w-40">Роли участия</th>
-              <th className="py-2.5 px-3 font-semibold w-44">Стоимость и Early Bird</th>
+              <th className="py-2.5 px-3 font-semibold w-44">Стоимость</th>
               <th className="py-2.5 px-3 font-semibold w-36">Статус</th>
               <th className="py-2.5 pr-4 pl-2 font-semibold text-right w-20">Действие</th>
             </tr>
@@ -72,7 +69,6 @@ export function CatalogTable({
               const formatLabel = FORMAT_LABELS[ev.event_format] || ev.event_format;
               const locationLabel = ev.is_online ? "Онлайн" : ev.city || "Россия";
               const priceSummary = getEventPriceSummary(ev);
-              const { savings, deadline } = getEventMaxSavings(ev);
               const roles = getEventRoles(ev);
               const isPast = isPastEvent(ev, todayIso);
               const isSelected = selectedEventId === ev.event_id;
@@ -241,31 +237,36 @@ export function CatalogTable({
                           </span>
                         </>
                       )}
-                      {savings > 0 && (
-                        <div className="mt-1">
-                          <Badge variant="ebEmerald" asSlanted={false} className="text-[11px]">
-                            Выгода {formatRub(savings)}
-                            {deadline ? ` до ${formatDateShort(deadline).slice(0, 5)}` : ""}
-                          </Badge>
-                        </div>
-                      )}
                     </div>
                   </td>
 
                   <td className="py-3 px-3 align-middle whitespace-nowrap">
-                    {ev.data_status === "ready" ? (
-                      <Badge variant="ebEmerald" asSlanted={false} className="text-[11px]">
-                        Готово к КП
-                      </Badge>
-                    ) : ev.data_status === "needs_enrichment" ? (
-                      <Badge variant="ebAmber" asSlanted={false} className="text-[11px]">
-                        Требует обогащения
-                      </Badge>
-                    ) : (
-                      <Badge variant="ebSlate" asSlanted={false} className="text-[11px]">
-                        В архиве
-                      </Badge>
-                    )}
+                    <div className="flex flex-col items-start gap-1">
+                      {ev.data_status === "ready" ? (
+                        <Badge variant="ebEmerald" asSlanted={false} className="text-[11px]">
+                          Готово к КП
+                        </Badge>
+                      ) : ev.data_status === "needs_enrichment" ? (
+                        <Badge variant="ebAmber" asSlanted={false} className="text-[11px]">
+                          Требует обогащения
+                        </Badge>
+                      ) : (
+                        <Badge variant="ebSlate" asSlanted={false} className="text-[11px]">
+                          В архиве
+                        </Badge>
+                      )}
+                      {ev.missing_fields_count > 0 && (
+                        <span
+                          title={
+                            ev.missing_fields_labels.join(" • ") ||
+                            `Незаполненных полей: ${ev.missing_fields_count}`
+                          }
+                          className="inline-flex items-center rounded-[4px] border border-[#7C4A19]/60 bg-[#22160C]/80 px-1.5 py-0.5 text-[11px] font-medium text-[#E59837] tabular-nums cursor-help"
+                        >
+                          Пропусков: {ev.missing_fields_count}
+                        </span>
+                      )}
+                    </div>
                   </td>
 
                   <td className="py-3 pr-4 pl-2 align-middle text-right whitespace-nowrap">
