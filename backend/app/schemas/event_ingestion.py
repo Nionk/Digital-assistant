@@ -7,13 +7,15 @@ from app.core.constants import normalize_city
 
 CanonicalFAQQuestion: TypeAlias = Literal[
     "Что входит в рекомендованный тариф?",
-    "Какие условия раннего бронирования и дедлайны?",
+    "Кто аудитория и ключевые участники мероприятия?",
+    "Какие условия оплаты, отмены и замены участника?",
     "Формат участия и требования к спикеру",
 ]
 
 _LEGACY_SEED_FAQ_ALIASES: dict[str, CanonicalFAQQuestion] = {
     "что входит в тариф?": "Что входит в рекомендованный тариф?",
-    "условия early bird": "Какие условия раннего бронирования и дедлайны?",
+    "аудитория и участники": "Кто аудитория и ключевые участники мероприятия?",
+    "оплата, отмена и возврат": "Какие условия оплаты, отмены и замены участника?",
     "требования к спикеру": "Формат участия и требования к спикеру",
 }
 
@@ -37,16 +39,6 @@ class TariffExtracted(BaseModel):
         lt=10_000_000_000,
         description="Базовая цена в рублях. Если цена 'По запросу' — строго null. Если участие бесплатное — 0.0.",
     )
-    early_bird_price: float | None = Field(
-        None,
-        ge=0,
-        lt=10_000_000_000,
-        description="Льготная цена раннего бронирования. Если скидки нет — null.",
-    )
-    early_bird_deadline: date | None = Field(
-        None,
-        description="Дата окончания скидки Early Bird (YYYY-MM-DD). Если скидки нет — null.",
-    )
     is_vat_included: bool = Field(
         default=True,
         description="True, если цена включает НДС. Если в источнике указано '+ НДС' — поставь False (арифметику выполнит валидатор).",
@@ -61,15 +53,7 @@ class TariffExtracted(BaseModel):
         if not self.is_vat_included:
             if self.base_price is not None:
                 self.base_price = round(self.base_price * VAT_RATE, 2)
-            if self.early_bird_price is not None:
-                self.early_bird_price = round(self.early_bird_price * VAT_RATE, 2)
             self.is_vat_included = True
-        if (
-            self.base_price is not None
-            and self.early_bird_price is not None
-            and self.early_bird_price > self.base_price
-        ):
-            self.early_bird_price, self.base_price = self.base_price, self.early_bird_price
         return self
 
 
@@ -90,7 +74,7 @@ class FAQCacheItem(BaseModel):
     @field_validator("question", mode="before")
     @classmethod
     def canonicalize_seed_question(cls, value: object) -> object:
-        """Приводит сокращенные ключи из seed_data.json / get_data.md к 3 каноническим вопросам витрины."""
+        """Приводит сокращенные ключи из seed_data.json / get_data.md к 4 каноническим вопросам витрины."""
         if not isinstance(value, str):
             return value
         cleaned = value.strip()
@@ -149,7 +133,7 @@ class EventIngestionSchema(BaseModel):
         default_factory=list, description="Список найденных тарифов мероприятия."
     )
     faq_cache: list[FAQCacheItem] = Field(
-        default_factory=list, description="Готовые ответы на 3 быстрых вопроса витрины."
+        default_factory=list, description="Готовые ответы на 4 быстрых вопроса витрины."
     )
     missing_data_warnings: list[str] = Field(
         default_factory=list,

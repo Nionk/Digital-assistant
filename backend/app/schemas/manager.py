@@ -8,14 +8,8 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.core.constants import is_online_format, normalize_city
+from app.schemas.event_ingestion import VAT_RATE
 
-
-class BurningDeadlineOut(BaseModel):
-    """Информация о горящем дедлайне со скидкой Early Bird (< 72 часов)."""
-    event_id: int = Field(..., description="ID мероприятия в БД")
-    event_title: str = Field(..., description="Каноническое название мероприятия")
-    early_bird_deadline: date = Field(..., description="Дата сгорания скидки Early Bird")
-    potential_savings: float = Field(..., description="Сумма потери скидки в рублях при пропуске дедлайна")
 
 class ClientSummaryOut(BaseModel):
     """Сводная карточка клиента в сайдбаре менеджера."""
@@ -99,12 +93,8 @@ class ClientUpdateIn(BaseModel):
         return self
 
 class ManagerDashboardOut(BaseModel):
-    """Ответ дашборда менеджера: клиенты и горящие дедлайны."""
+    """Ответ дашборда менеджера: список закрепленных клиентов."""
     clients: list[ClientSummaryOut] = Field(..., description="Список закрепленных клиентов")
-    burning_deadlines: list[BurningDeadlineOut] = Field(
-        default_factory=list,
-        description="Алерты: мероприятия, у которых скидка Early Bird сгорает менее чем через 72 часа"
-    )
 
 class ClientQueryExtracted(BaseModel):
     """
@@ -194,11 +184,11 @@ class TariffOptionOut(BaseModel):
     tariff_id: int = Field(..., description="ID тарифа в таблице event_tariffs")
     tariff_name: str = Field(..., description="Название тарифа (например, 'Пакет Спикер сессии')")
     participation_role: Literal["delegate", "speaker", "sponsor"] = Field(..., description="Роль участия")
-    base_price: float | None = Field(None, description="Базовая цена с НДС (None = По запросу)")
-    early_bird_price: float | None = Field(None, description="Цена Early Bird с НДС")
-    early_bird_deadline: date | None = Field(None, description="Дедлайн действия цены раннего бронирования")
-    actual_price: float | None = Field(None, description="Актуальная цена на сегодня с учетом даты Early Bird")
-    savings: float = Field(default=0.0, description="Экономия в рублях при бронировании до дедлайна Early Bird")
+    price: float | None = Field(
+        None,
+        description="Итоговая цена с НДС в рублях (None = По запросу, 0.0 = Бесплатно)",
+    )
+    is_vat_included: bool = Field(default=True, description="Признак включения НДС в стоимость")
     included_benefits: str | None = Field(None, description="Что включено в тариф (билеты, нетворкинг, опции)")
 
 class BundleEventItemOut(BaseModel):
@@ -217,7 +207,7 @@ class BundleEventItemOut(BaseModel):
     recommended_tariff: TariffOptionOut = Field(..., description="Тариф, рассчитанный алгоритмом в рамках бюджета")
     available_tariffs: list[TariffOptionOut] = Field(
         default_factory=list,
-        description="Все тарифы события, позволяющие менеджеру вручную переключить роль в UI"
+        description="Все тарифы события с известной ценой, позволяющие менеджеру вручную переключить роль в UI"
     )
     ai_rationale: str = Field(
         ...,
@@ -235,34 +225,28 @@ class BundleEventItemOut(BaseModel):
         default_factory=list, description="Список предупреждений о недостающих данных"
     )
 
-class BundleVariantOut(BaseModel):
-    """Один из сгенерированных вариантов пакета мероприятий."""
-    bundle_group: int = Field(
-        ...,
-        description="1 — Максимальное совпадение по темам (RRF), 2 — Оптимальный по экономии бюджета"
-    )
-    bundle_title: str = Field(..., description="Заголовок пакета для вкладки в интерфейсе менеджера")
-    items: list[BundleEventItemOut] = Field(..., description="Список мероприятий пакета")
-    total_actual_price: float = Field(..., description="Итоговая актуальная стоимость всего пакета в рублях")
-    total_base_price: float = Field(..., description="Стоимость пакета без учета скидок раннего бронирования")
-    total_savings: float = Field(..., description="Суммарная экономия по скидкам Early Bird в рублях")
-    earliest_deadline: date | None = Field(None, description="Ближайшая дата сгорания скидки среди событий пакета")
+class PrimaryBundleOut(BaseModel):
+    """Оптимальный базовый пакет мероприятий под запрос клиента."""
+    bundle_title: str = Field(..., description="Заголовок базового пакета")
+    items: list[BundleEventItemOut] = Field(..., description="Список мероприятий базового пакета")
+    total_price: float = Field(..., description="Итоговая стоимость базового пакета в рублях")
     is_over_budget_tolerance: bool = Field(
         default=False,
         description="True, если пакет превышает бюджет клиента в пределах допустимых +10% (требует согласования)"
     )
 
 class MatchResponseOut(BaseModel):
-    """Результат подбора: извлеченный профиль, два варианта пакета, бонусный слот и черновик КП."""
+    """Результат подбора: извлеченный профиль, базовый пакет, дополнительные предложения и черновик КП."""
     selection_id: int = Field(..., description="ID созданного черновика подборки в таблице selections")
     client_id: int = Field(..., description="ID клиента")
     extracted_profile: ClientQueryExtracted = Field(..., description="Извлеченный из заметки профиль потребностей")
-    bundle_variants: list[BundleVariantOut] = Field(
-        ..., description="Два взаимоисключающих варианта пакета (Вариант №1 и Вариант №2)"
+    primary_bundle: PrimaryBundleOut | None = Field(
+        None,
+        description="Оптимальный базовый пакет мероприятий (или None, если подходящих площадок нет)"
     )
-    bonus_on_request_items: list[BundleEventItemOut] = Field(
+    alternative_items: list[BundleEventItemOut] = Field(
         default_factory=list,
-        description="Бонусный слот: профильные мероприятия с тарифом 'Цена по запросу' (base_price IS NULL)"
+        description="Дополнительные предложения для замены или расширения (до 8 мероприятий)"
     )
     generated_pitch_text: str = Field(
         ...,
@@ -278,13 +262,13 @@ class WorkspaceSelectionOut(BaseModel):
         None, description="UUID токен публичной витрины (при статусе published)"
     )
     total_budget_limit: float = Field(..., description="Зафиксированный лимит бюджета подборки")
-    bundle_variants: list[BundleVariantOut] = Field(
-        default_factory=list,
-        description="Восстановленные варианты пакетов мероприятий"
+    primary_bundle: PrimaryBundleOut | None = Field(
+        None,
+        description="Восстановленный базовый пакет мероприятий (bundle_group = 1)"
     )
-    bonus_on_request_items: list[BundleEventItemOut] = Field(
+    alternative_items: list[BundleEventItemOut] = Field(
         default_factory=list,
-        description="Бонусные мероприятия по запросу (для совместимости со схемой конструктора)"
+        description="Восстановленные дополнительные предложения (bundle_group = 2)"
     )
     generated_pitch_text: str = Field(
         default="",
@@ -326,10 +310,6 @@ def _validate_unique_final_items(items: list[SelectedEventTariffPairIn]) -> None
 
 class PublishSelectionIn(BaseModel):
     """Запрос на фиксацию и публикацию персональной витрины клиенту."""
-    selected_bundle_group: Literal[1, 2] = Field(
-        default=1,
-        description="Номер выбранного пакета, который утверждается (1 или 2)"
-    )
     final_items: list[SelectedEventTariffPairIn] = Field(
         ...,
         min_length=1, description="Итоговый список пар (event_id, tariff_id), входящих в витрину клиента"
@@ -387,7 +367,21 @@ class PublishSelectionOut(BaseModel):
     magic_token: UUID = Field(..., description="Криптографический UUIDv4 токен публичной витрины")
     public_showcase_url: str = Field(..., description="Относительный URL витрины для копирования (/s/{magic_token})")
     total_package_price: float = Field(..., description="Итоговая сумма утвержденного пакета")
-    total_package_savings: float = Field(..., description="Суммарная экономия по раннему бронированию")
+
+
+class EventDocumentOut(BaseModel):
+    """Метаданные прикрепленного к мероприятию PDF-документа."""
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int = Field(..., description="ID документа в таблице event_documents")
+    original_filename: str = Field(..., description="Оригинальное имя загруженного PDF-файла")
+    file_size_bytes: int = Field(..., description="Размер PDF-файла в байтах")
+    created_at: datetime = Field(..., description="Дата и время загрузки документа")
+    is_file_available: bool = Field(
+        ...,
+        description="True, если бинарный PDF-файл доступен для скачивания (не удален по сроку хранения)",
+    )
+
 
 class CatalogEventItemOut(BaseModel):
     """Карточка мероприятия в базе отслеживаемых площадок менеджера."""
@@ -407,11 +401,32 @@ class CatalogEventItemOut(BaseModel):
     themes: list[str] = Field(default_factory=list, description="Отраслевые теги и направления")
     tariffs: list[TariffOptionOut] = Field(
         default_factory=list,
-        description="Доступные тарифы организатора и условия раннего бронирования"
+        description="Доступные тарифы организатора"
     )
     website_url: str | None = Field(
         default=None,
         description="Официальный сайт мероприятия или страница регистрации"
+    )
+    source_urls: list[str] = Field(
+        default_factory=list,
+        description="Список ссылок на первоисточники мероприятия",
+    )
+    has_regulation: bool = Field(
+        default=False,
+        description="Признак наличия заполненного регламента мероприятия",
+    )
+    missing_fields_count: int = Field(
+        default=0,
+        ge=0,
+        description="Количество незаполненных ключевых полей карточки (0..7)",
+    )
+    missing_fields_labels: list[str] = Field(
+        default_factory=list,
+        description="Человекочитаемые подписи незаполненных обязательных/ключевых полей",
+    )
+    documents: list[EventDocumentOut] = Field(
+        default_factory=list,
+        description="Список прикрепленных PDF-документов мероприятия",
     )
     data_status: Literal["ready", "needs_enrichment", "archived"] = Field(
         default="ready",
@@ -420,6 +435,271 @@ class CatalogEventItemOut(BaseModel):
     missing_data_warnings: list[str] = Field(
         default_factory=list, description="Список предупреждений о недостающих данных"
     )
+
+
+class EventDetailOut(CatalogEventItemOut):
+    """Полная карточка мероприятия (включая Markdown-регламент) для просмотра и редактирования."""
+    full_regulation_markdown: str | None = Field(
+        default=None,
+        description="Полный структурированный регламент мероприятия в формате Markdown",
+    )
+
+
+def _validate_event_source_urls_list(urls: list[str]) -> list[str]:
+    """Валидирует и очищает список URL первоисточников мероприятия (только http:// и https://)."""
+    cleaned_urls: list[str] = []
+    seen: set[str] = set()
+    for raw in urls:
+        u = raw.strip()
+        if not u:
+            continue
+        parts = urlsplit(u)
+        if parts.scheme.lower() not in ("http", "https") or not parts.netloc or not parts.hostname:
+            raise ValueError(f"Некорректный URL источника '{u}': ожидается http:// или https://.")
+        if u not in seen:
+            seen.add(u)
+            cleaned_urls.append(u)
+    return cleaned_urls
+
+
+def _normalize_themes_list(themes: list[str]) -> list[str]:
+    """Очищает и дедуплицирует отраслевые тематики с сохранением порядка."""
+    cleaned: list[str] = []
+    seen_low: set[str] = set()
+    for raw in themes:
+        t = raw.strip()
+        if not t:
+            continue
+        key = t.lower()
+        if key not in seen_low:
+            seen_low.add(key)
+            cleaned.append(t)
+    return cleaned
+
+
+class EventTariffWriteIn(BaseModel):
+    """Входная схема создания или обновления тарифа мероприятия."""
+    tariff_id: int | None = Field(
+        default=None,
+        ge=1,
+        description="ID существующего тарифа события (None — создание нового тарифа)",
+    )
+    tariff_name: str = Field(..., min_length=1, max_length=255, description="Название тарифа")
+    participation_role: Literal["delegate", "speaker", "sponsor"] = Field(
+        ..., description="Роль участия"
+    )
+    price: float | None = Field(
+        default=None,
+        ge=0,
+        lt=10_000_000_000,
+        description="Стоимость в рублях (None = По запросу, 0.0 = Бесплатно)",
+    )
+    is_vat_included: bool = Field(
+        default=True,
+        description="True — цена уже включает НДС; False — на бэкенде детерминированно добавляется НДС 20% (×1.2)",
+    )
+    included_benefits: str | None = Field(
+        default=None, description="Подробный перечень опций, входящих в тариф"
+    )
+
+    @field_validator("tariff_name")
+    @classmethod
+    def validate_tariff_name(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("Название тарифа не может быть пустым.")
+        return cleaned
+
+    @field_validator("included_benefits")
+    @classmethod
+    def normalize_included_benefits(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        cleaned = v.strip()
+        return cleaned or None
+
+    @model_validator(mode="after")
+    def normalize_vat(self) -> Self:
+        """Приводит все цены в БД к единому базису с НДС 20% детерминированно в Python."""
+        if not self.is_vat_included:
+            if self.price is not None:
+                self.price = round(self.price * VAT_RATE, 2)
+            self.is_vat_included = True
+        return self
+
+
+class EventCreateManualIn(BaseModel):
+    """Запрос на ручное попольное создание карточки мероприятия в каталоге менеджера."""
+    canonical_title: str = Field(
+        ..., min_length=2, max_length=500, description="Официальное название мероприятия"
+    )
+    event_format: Literal["roundtable", "business_breakfast", "forum", "conference", "session"] = Field(
+        ..., description="Формат проведения"
+    )
+    city: str | None = Field(default=None, max_length=100, description="Город проведения")
+    is_online: bool = Field(default=False, description="Признак онлайн-мероприятия")
+    venue: str | None = Field(default=None, max_length=255, description="Площадка проведения или платформа")
+    start_date: date = Field(..., description="Дата начала (YYYY-MM-DD)")
+    end_date: date = Field(..., description="Дата окончания (YYYY-MM-DD)")
+    summary: str = Field(
+        ..., min_length=1, max_length=4000, description="Краткое описание и целевая аудитория"
+    )
+    full_regulation_markdown: str | None = Field(
+        default=None, description="Полный текст регламента и программы в Markdown"
+    )
+    themes: list[str] = Field(default_factory=list, description="Отраслевые тематики")
+    source_urls: list[str] = Field(default_factory=list, description="Ссылки на первоисточники (http/https)")
+    tariffs: list[EventTariffWriteIn] = Field(default_factory=list, description="Список тарифов мероприятия")
+
+    @field_validator("canonical_title")
+    @classmethod
+    def validate_canonical_title(cls, v: str) -> str:
+        cleaned = v.strip()
+        if len(cleaned) < 2:
+            raise ValueError("Название мероприятия должно содержать минимум 2 символа.")
+        return cleaned
+
+    @field_validator("summary")
+    @classmethod
+    def validate_summary(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("Описание мероприятия не может быть пустым.")
+        return cleaned
+
+    @field_validator("venue", "full_regulation_markdown")
+    @classmethod
+    def normalize_optional_text(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        cleaned = v.strip()
+        return cleaned or None
+
+    @field_validator("themes")
+    @classmethod
+    def validate_themes(cls, v: list[str]) -> list[str]:
+        return _normalize_themes_list(v)
+
+    @field_validator("source_urls")
+    @classmethod
+    def validate_source_urls(cls, v: list[str]) -> list[str]:
+        return _validate_event_source_urls_list(v)
+
+    @model_validator(mode="after")
+    def validate_dates_and_location(self) -> Self:
+        if self.end_date < self.start_date:
+            raise ValueError("Дата окончания не может быть раньше даты начала.")
+        if self.city is not None:
+            raw_city = self.city.strip()
+            if not raw_city:
+                self.city = None
+            elif is_online_format(raw_city):
+                self.city = None
+                self.is_online = True
+            else:
+                self.city = normalize_city(raw_city)
+        if not self.city and not self.is_online:
+            raise ValueError("Укажите город или выберите онлайн-формат")
+        return self
+
+
+class EventUpdateIn(BaseModel):
+    """Запрос на частичное попольное редактирование карточки мероприятия и синхронизацию тарифов."""
+    canonical_title: str | None = Field(default=None, min_length=2, max_length=500)
+    event_format: Literal["roundtable", "business_breakfast", "forum", "conference", "session"] | None = Field(
+        default=None
+    )
+    city: str | None = Field(default=None, max_length=100)
+    is_online: bool | None = Field(default=None)
+    venue: str | None = Field(default=None, max_length=255)
+    start_date: date | None = Field(default=None)
+    end_date: date | None = Field(default=None)
+    summary: str | None = Field(default=None, min_length=1, max_length=4000)
+    full_regulation_markdown: str | None = Field(default=None)
+    themes: list[str] | None = Field(default=None)
+    source_urls: list[str] | None = Field(default=None)
+    tariffs: list[EventTariffWriteIn] | None = Field(
+        default=None,
+        description="Если передано — выполняется полная синхронизация списка тарифов события",
+    )
+
+    @field_validator("canonical_title")
+    @classmethod
+    def validate_canonical_title(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        cleaned = v.strip()
+        if len(cleaned) < 2:
+            raise ValueError("Название мероприятия должно содержать минимум 2 символа.")
+        return cleaned
+
+    @field_validator("summary")
+    @classmethod
+    def validate_summary(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("Описание мероприятия не может быть пустым.")
+        return cleaned
+
+    @field_validator("venue", "full_regulation_markdown")
+    @classmethod
+    def normalize_optional_text(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        cleaned = v.strip()
+        return cleaned or None
+
+    @field_validator("themes")
+    @classmethod
+    def validate_themes(cls, v: list[str] | None) -> list[str] | None:
+        return _normalize_themes_list(v) if v is not None else None
+
+    @field_validator("source_urls")
+    @classmethod
+    def validate_source_urls(cls, v: list[str] | None) -> list[str] | None:
+        return _validate_event_source_urls_list(v) if v is not None else None
+
+    @model_validator(mode="after")
+    def validate_update_invariants(self) -> Self:
+        non_nullable_fields = (
+            "canonical_title",
+            "event_format",
+            "is_online",
+            "start_date",
+            "end_date",
+            "summary",
+            "themes",
+            "source_urls",
+            "tariffs",
+        )
+        for field_name in non_nullable_fields:
+            if field_name in self.model_fields_set and getattr(self, field_name) is None:
+                raise ValueError(f"Поле '{field_name}' не может быть null.")
+
+        if self.start_date is not None and self.end_date is not None and self.end_date < self.start_date:
+            raise ValueError("Дата окончания не может быть раньше даты начала.")
+
+        if "city" in self.model_fields_set and self.city is not None:
+            raw_city = self.city.strip()
+            if not raw_city:
+                self.city = None
+            elif is_online_format(raw_city):
+                self.city = None
+                if self.is_online is None:
+                    self.is_online = True
+            else:
+                self.city = normalize_city(raw_city)
+
+        if (
+            "city" in self.model_fields_set
+            and "is_online" in self.model_fields_set
+            and not self.city
+            and self.is_online is False
+        ):
+            raise ValueError("Укажите город или выберите онлайн-формат")
+        return self
 
 class ManagerEventsCatalogOut(BaseModel):
     """Список всех активных мероприятий, отслеживаемых агентством."""

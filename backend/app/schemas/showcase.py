@@ -48,10 +48,10 @@ class ShowcaseEventItemOut(BaseModel):
     # Параметры рекомендованного тарифа
     tariff_name: str = Field(..., description="Название рекомендованного тарифа")
     participation_role: Literal["delegate", "speaker", "sponsor"] = Field(..., description="Роль участия")
-    actual_price: float | None = Field(None, description="Актуальная стоимость с НДС (None = По запросу)")
-    base_price: float | None = Field(None, description="Базовая стоимость без скидок")
-    early_bird_deadline: date | None = Field(None, description="Дата окончания скидки Early Bird")
-    savings: float = Field(default=0.0, description="Сумма экономии в рублях")
+    price: float | None = Field(
+        None,
+        description="Стоимость участия с НДС в рублях (0.0 = Бесплатно)",
+    )
     included_benefits: str | None = Field(None, description="Что входит в пакет участия")
 
     # ИИ-обоснование и текущая реакция клиента
@@ -82,17 +82,12 @@ class ShowcaseViewOut(BaseModel):
 
     # Сводные показатели утвержденного пакета
     total_events_count: int = Field(..., description="Количество мероприятий в пакете")
-    total_actual_price: float = Field(..., description="Итоговая сумма пакета к оплате")
-    total_savings: float = Field(..., description="Суммарная экономия клиента при своевременном бронировании")
-    min_early_bird_deadline: date | None = Field(
-        None,
-        description="Ближайшая дата дедлайна, до которой необходимо согласовать пакет"
-    )
+    total_price: float = Field(..., description="Итоговая сумма пакета к оплате")
 
     items: list[ShowcaseEventItemOut] = Field(..., description="Мероприятия утвержденного пакета")
     faq_quick_chips: list[str] = Field(
         default_factory=lambda: list(FAQ_QUICK_CHIPS),
-        description="3 фиксированные кнопки быстрых вопросов для выдвижной панели чата"
+        description="4 фиксированные кнопки быстрых вопросов для выдвижной панели чата"
     )
 
 class ClientReactionIn(BaseModel):
