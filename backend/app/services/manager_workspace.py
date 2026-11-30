@@ -1,40 +1,47 @@
 import datetime
 import logging
 from collections import defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
+import httpx
+from openai import APIError
 from pydantic import ValidationError
 from sqlalchemy import delete, exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import noload
 
 from app.core.constants import normalize_city
-from app.core.timeutils import today_local
 from app.models.models import (
     ChatMessage,
     Client,
     Event,
+    EventDocument,
     EventTariff,
     Selection,
     SelectionItem,
 )
 from app.schemas.manager import (
     BundleEventItemOut,
-    BundleVariantOut,
-    BurningDeadlineOut,
     CatalogEventItemOut,
     ClientCreateIn,
     ClientQueryExtracted,
     ClientSummaryOut,
     ClientUpdateIn,
     ClientWorkspaceOut,
+    EventCreateManualIn,
+    EventDetailOut,
+    EventDocumentOut,
+    EventTariffWriteIn,
+    EventUpdateIn,
     GeneratePitchIn,
     GeneratePitchOut,
     ManagerDashboardOut,
     ManagerEventsCatalogOut,
     ManagerReplyIn,
     ManagerReplyOut,
+    PrimaryBundleOut,
     PublishSelectionIn,
     PublishSelectionOut,
     SelectedEventTariffPairIn,
@@ -46,6 +53,7 @@ from app.schemas.manager import (
     TariffOptionOut,
     WorkspaceSelectionOut,
 )
+from app.services.ai_client import get_embedding
 from app.services.matcher import (
     EvaluatedCombo,
     ScoredEventCandidate,
@@ -53,6 +61,8 @@ from app.services.matcher import (
     generate_live_pitch_text,
     has_offline_date_conflict,
 )
+from app.services.rag import invalidate_rag_cache
+from app.services.scraper.ingestion import _sync_event_chunks
 
 logger = logging.getLogger(__name__)
 
@@ -61,6 +71,83 @@ ManagerEventFormat = Literal[
 ]
 SelectionStatusLiteral = Literal["draft", "published"]
 EventDataStatusLiteral = Literal["ready", "needs_enrichment", "archived"]
+
+_COMPLETENESS_GATE_WARNING_CODES: frozenset[str] = frozenset(
+    {
+        "no_tariffs_extracted",
+        "no_priced_tariffs",
+        "missing_city_for_offline_event",
+        "summary_too_short",
+        "regulation_markdown_too_short",
+    }
+)
+_MANUAL_TARIFF_CLEARED_WARNINGS: frozenset[str] = frozenset(
+    {
+        "suspicious_low_tariff_price",
+        "suspicious_year_as_price",
+    }
+)
+
+
+def evaluate_event_completeness(
+    *,
+    summary: str | None,
+    regulation_md: str | None,
+    tariffs: Sequence[EventTariff | TariffOptionOut],
+    is_online: bool,
+    city: str | None,
+    venue: str | None,
+    themes: Sequence[str] | None,
+    source_urls: Sequence[str] | None,
+    extra_warnings: Sequence[str] = (),
+) -> tuple[Literal["ready", "needs_enrichment"], list[str], int, list[str]]:
+    """
+    Единый детерминированный калькулятор полноты карточки мероприятия (0..7 незаполненных полей).
+    Возвращает кортеж (data_status, warnings, missing_fields_count, missing_fields_labels).
+    """
+    gate_failures: list[str] = []
+    missing_labels: list[str] = []
+
+    has_any_tariffs = len(tariffs) > 0
+    has_priced_tariffs = any(
+        (t.base_price if isinstance(t, EventTariff) else t.price) is not None
+        for t in tariffs
+    )
+    if not has_priced_tariffs:
+        gate_failures.append("no_tariffs_extracted" if not has_any_tariffs else "no_priced_tariffs")
+        missing_labels.append("Нет тарифов с известной стоимостью")
+
+    if not is_online and not (city and city.strip()):
+        gate_failures.append("missing_city_for_offline_event")
+        missing_labels.append("Не указан город проведения")
+
+    if len((summary or "").strip()) < 250:
+        gate_failures.append("summary_too_short")
+        missing_labels.append("Неполное описание концепции")
+
+    if len((regulation_md or "").strip()) < 600:
+        gate_failures.append("regulation_markdown_too_short")
+        missing_labels.append("Недостаточно подробный регламент")
+
+    if not is_online and not (venue and venue.strip()):
+        missing_labels.append("Не указана площадка / адрес")
+
+    if not [t for t in (themes or []) if str(t).strip()]:
+        missing_labels.append("Не указаны отраслевые тематики")
+
+    if not [u for u in (source_urls or []) if str(u).strip()]:
+        missing_labels.append("Нет ссылки на первоисточник")
+
+    preserved_extra = [
+        w
+        for w in extra_warnings
+        if w and w not in _COMPLETENESS_GATE_WARNING_CODES
+    ]
+    warnings = list(dict.fromkeys([*preserved_extra, *gate_failures]))
+    data_status: Literal["ready", "needs_enrichment"] = (
+        "needs_enrichment" if gate_failures else "ready"
+    )
+    return data_status, warnings, len(missing_labels), missing_labels
 
 
 class WorkspaceNotFoundError(LookupError):
@@ -187,11 +274,7 @@ async def list_manager_clients_dashboard(
     *,
     include_archived: bool = False,
 ) -> ManagerDashboardOut:
-    """
-    Загружает клиентов менеджера со статусами последних подборок и до 5 ближайших
-    горящих дедлайнов скидок Early Bird (в горизонте 3 дней).
-    """
-    today = today_local()
+    """Загружает закрепленных за менеджером клиентов со статусами их последних подборок."""
     clients_out: list[ClientSummaryOut] = []
 
     clients_stmt = select(Client).where(Client.manager_id == manager_id)
@@ -219,47 +302,7 @@ async def list_manager_clients_dashboard(
     for c in db_clients:
         clients_out.append(_build_client_summary(c, latest_sel_by_client.get(c.id)))
 
-    eb_stmt = (
-        select(EventTariff, Event)
-        .join(Event, Event.id == EventTariff.event_id)
-        .where(
-            Event.is_active.is_(True),
-            Event.data_status == "ready",
-            EventTariff.early_bird_deadline.is_not(None),
-            EventTariff.early_bird_deadline >= today,
-            EventTariff.early_bird_deadline <= today + datetime.timedelta(days=3),
-            EventTariff.base_price.is_not(None),
-            EventTariff.early_bird_price.is_not(None),
-            EventTariff.base_price > EventTariff.early_bird_price,
-        )
-        .order_by(EventTariff.early_bird_deadline.asc())
-    )
-    eb_res = await db.execute(eb_stmt)
-    eb_rows = eb_res.all()
-
-    seen_events: dict[int, BurningDeadlineOut] = {}
-    for tariff, event in eb_rows:
-        savings = float(tariff.base_price) - float(tariff.early_bird_price)
-        if savings <= 0 or tariff.early_bird_deadline is None:
-            continue
-        existing = seen_events.get(event.id)
-        if existing is None or savings > existing.potential_savings:
-            seen_events[event.id] = BurningDeadlineOut(
-                event_id=event.id,
-                event_title=event.canonical_title,
-                early_bird_deadline=tariff.early_bird_deadline,
-                potential_savings=round(savings, 2),
-            )
-
-    burning_deadlines_out = sorted(
-        seen_events.values(),
-        key=lambda x: (x.early_bird_deadline, -x.potential_savings),
-    )[:5]
-
-    return ManagerDashboardOut(
-        clients=clients_out,
-        burning_deadlines=burning_deadlines_out,
-    )
+    return ManagerDashboardOut(clients=clients_out)
 
 
 async def create_manager_client(
@@ -315,53 +358,69 @@ async def update_manager_client(
     return _build_client_summary(client, latest_sel)
 
 
+def _format_events_count_word(count: int) -> str:
+    """Склоняет слово 'мероприятие' для заголовка пакета."""
+    mod100 = count % 100
+    mod10 = count % 10
+    if 11 <= mod100 <= 14:
+        return "мероприятий"
+    if mod10 == 1:
+        return "мероприятие"
+    if 2 <= mod10 <= 4:
+        return "мероприятия"
+    return "мероприятий"
+
+
 def _resolve_workspace_item_tariffs(
     item: SelectionItem,
     event_tariffs: list[TariffOptionOut],
 ) -> tuple[TariffOptionOut, list[TariffOptionOut]]:
     """
-    Подбирает recommended_tariff и available_tariffs для сохраненной позиции подборки.
+    Подбирает recommended_tariff и available_tariffs (только с известной ценой) для сохраненной позиции подборки.
     Гарантирует отсутствие 500 при изменении/удалении тарифов или архивации события.
     """
-    available = list(event_tariffs)
+    priced_available = [t for t in event_tariffs if t.price is not None]
     recommended: TariffOptionOut | None = None
 
     if item.recommended_tariff_id is not None:
         recommended = next(
-            (t for t in available if t.tariff_id == item.recommended_tariff_id),
+            (t for t in priced_available if t.tariff_id == item.recommended_tariff_id),
             None,
         )
+        if recommended is None:
+            recommended = next(
+                (t for t in event_tariffs if t.tariff_id == item.recommended_tariff_id),
+                None,
+            )
 
-    if recommended is None and available:
+    if recommended is None and priced_available:
         low_rationale = (item.ai_rationale or "").lower()
         if "спикер" in low_rationale or "выступлен" in low_rationale:
             recommended = next(
-                (t for t in available if t.participation_role == "speaker"),
+                (t for t in priced_available if t.participation_role == "speaker"),
                 None,
             )
         if recommended is None:
-            priced = [t for t in available if t.actual_price is not None]
-            recommended = (
-                min(priced, key=lambda t: float(t.actual_price or 0.0))
-                if priced
-                else available[0]
-            )
+            recommended = min(priced_available, key=lambda t: float(t.price or 0.0))
+
+    if recommended is None and event_tariffs:
+        recommended = event_tariffs[0]
 
     if recommended is None:
         fallback = TariffOptionOut(
             tariff_id=0,
             tariff_name="Тариф уточняется (архивирован или обновлен)",
             participation_role="delegate",
-            base_price=None,
-            early_bird_price=None,
-            early_bird_deadline=None,
-            actual_price=None,
-            savings=0.0,
+            price=None,
+            is_vat_included=True,
             included_benefits="Тарифы мероприятия были изменены в каталоге.",
         )
         return fallback, [fallback]
 
-    return recommended, available
+    available_out = priced_available if priced_available else [recommended]
+    if recommended.tariff_id not in {t.tariff_id for t in available_out}:
+        available_out = [recommended, *available_out]
+    return recommended, available_out
 
 
 async def get_client_workspace(
@@ -371,7 +430,7 @@ async def get_client_workspace(
 ) -> ClientWorkspaceOut:
     """
     Возвращает серверное состояние рабочего пространства клиента: профиль и последнюю подборку
-    (draft или published) с восстановленными пакетами для гидратации секций 01-03.
+    (draft или published) с восстановленным базовым пакетом (bundle_group=1) и альтернативами (bundle_group=2).
     """
     client = await verify_client_owned_by_manager(db, client_id, manager_id)
     extracted_profile = _parse_extracted_profile(client.extracted_profile)
@@ -410,7 +469,6 @@ async def get_client_workspace(
     event_ids = sorted({it.event_id for it in sel_items})
     events_by_id: dict[int, Event] = {}
     tariffs_by_event: dict[int, list[TariffOptionOut]] = defaultdict(list)
-    today = today_local()
 
     if event_ids:
         ev_res = await db.execute(
@@ -424,7 +482,7 @@ async def get_client_workspace(
             .order_by(EventTariff.id.asc())
         )
         for t_orm in tar_res.scalars().all():
-            tariffs_by_event[t_orm.event_id].append(build_tariff_option(t_orm, today))
+            tariffs_by_event[t_orm.event_id].append(build_tariff_option(t_orm))
 
     grouped_items: dict[int, list[BundleEventItemOut]] = defaultdict(list)
     for item in sel_items:
@@ -470,67 +528,40 @@ async def get_client_workspace(
         else float(target_selection.total_budget_limit or 0.0)
     )
 
-    bundle_variants_out: list[BundleVariantOut] = []
-    for group_num in sorted(grouped_items.keys()):
-        items_out = grouped_items[group_num]
-        if not items_out:
-            continue
-        total_actual = round(
-            sum(it.recommended_tariff.actual_price or 0.0 for it in items_out), 2
-        )
-        total_base = round(
-            sum(
-                (
-                    it.recommended_tariff.base_price
-                    if it.recommended_tariff.base_price is not None
-                    else it.recommended_tariff.actual_price
-                )
-                or 0.0
-                for it in items_out
-            ),
-            2,
-        )
-        total_savings = round(
-            sum(it.recommended_tariff.savings or 0.0 for it in items_out), 2
-        )
-        deadlines = [
-            it.recommended_tariff.early_bird_deadline
-            for it in items_out
-            if it.recommended_tariff.savings > 0
-            and it.recommended_tariff.early_bird_deadline is not None
-        ]
-        is_over = budget_limit > 0 and total_actual > budget_limit
-        if group_num == 1:
-            bundle_title = (
-                f"Утвержденный пакет ({len(items_out)} мероприятий)"
-                if sel_status == "published"
-                else f"Вариант 1: Максимальный охват тем ({len(items_out)} события)"
-            )
-        else:
-            bundle_title = f"Вариант 2: Оптимальный по экономии бюджета ({len(items_out)} события)"
+    primary_items = grouped_items.get(1, [])
+    alternative_items = grouped_items.get(2, [])
 
-        bundle_variants_out.append(
-            BundleVariantOut(
-                bundle_group=group_num,
-                bundle_title=bundle_title,
-                items=items_out,
-                total_actual_price=total_actual,
-                total_base_price=total_base,
-                total_savings=total_savings,
-                earliest_deadline=min(deadlines) if deadlines else None,
-                is_over_budget_tolerance=is_over,
+    primary_bundle_out: PrimaryBundleOut | None = None
+    if primary_items:
+        total_price = round(sum(it.recommended_tariff.price or 0.0 for it in primary_items), 2)
+        is_over = budget_limit > 0 and total_price > budget_limit
+        count = len(primary_items)
+        word = _format_events_count_word(count)
+        bundle_title = (
+            f"Утвержденный пакет ({count} {word})"
+            if sel_status == "published"
+            else (
+                f"Рекомендованный пакет ({count} {word}, требует согласования бюджета)"
+                if is_over
+                else f"Рекомендованный пакет ({count} {word})"
             )
+        )
+        primary_bundle_out = PrimaryBundleOut(
+            bundle_title=bundle_title,
+            items=primary_items,
+            total_price=total_price,
+            is_over_budget_tolerance=is_over,
         )
 
     selection_out: WorkspaceSelectionOut | None = None
-    if bundle_variants_out:
+    if primary_bundle_out is not None or alternative_items:
         selection_out = WorkspaceSelectionOut(
             selection_id=target_selection.id,
             status=sel_status,
             magic_token=target_selection.magic_token if sel_status == "published" else None,
             total_budget_limit=float(target_selection.total_budget_limit or 0.0),
-            bundle_variants=bundle_variants_out,
-            bonus_on_request_items=[],
+            primary_bundle=primary_bundle_out,
+            alternative_items=alternative_items,
             generated_pitch_text=target_selection.generated_pitch_text or "",
         )
 
@@ -584,8 +615,9 @@ async def publish_selection_workspace(
     payload: PublishSelectionIn,
 ) -> PublishSelectionOut:
     """
-    Атомарно фиксирует утвержденный менеджером пакет, удаляет альтернативные варианты,
-    пересчитывает итоговый бюджет/экономию и переводит подборку в статус 'published'.
+    Атомарно фиксирует утвержденный менеджером пакет (bundle_group=1), блокирует публикацию
+    тарифов без известной цены (base_price IS NULL), пересчитывает итоговый бюджет и
+    переводит подборку в статус 'published'.
     """
     if not payload.final_items:
         raise WorkspaceValidationError(
@@ -594,17 +626,17 @@ async def publish_selection_workspace(
 
     selection = await _get_owned_selection(db, selection_id, manager_id, use_select_stmt=True)
 
-    today = today_local()
     total_price = 0.0
-    total_savings = 0.0
     validated_pairs: list[tuple[int, int, str | None]] = []
 
     loaded_pairs = await _load_and_validate_selected_pairs(db, payload.final_items)
     for event, tariff, ai_rationale in loaded_pairs:
-        tariff_opt = build_tariff_option(tariff, today)
-        if tariff_opt.actual_price is not None:
-            total_price += tariff_opt.actual_price
-        total_savings += tariff_opt.savings
+        if tariff.base_price is None:
+            raise WorkspaceValidationError(
+                f"Невозможно опубликовать мероприятие «{event.canonical_title}» с тарифом "
+                f"«{tariff.tariff_name}» без известной цены («По запросу»). Укажите точную цену в карточке."
+            )
+        total_price += float(tariff.base_price)
         validated_pairs.append((event.id, tariff.id, ai_rationale))
 
     selection.status = "published"
@@ -634,7 +666,6 @@ async def publish_selection_workspace(
         magic_token=selection.magic_token,
         public_showcase_url=f"/s/{selection.magic_token}",
         total_package_price=round(total_price, 2),
-        total_package_savings=round(total_savings, 2),
     )
 
 
@@ -646,41 +677,34 @@ async def generate_selection_pitch_workspace(
 ) -> GeneratePitchOut:
     """
     Валидирует выбранные пары (event_id, tariff_id) по БД, детерминированно пересчитывает
-    итоговую стоимость, экономию Early Bird, ближайший дедлайн и календарные накладки в Python,
-    после чего вызывает живую генерацию сопроводительного письма КП.
+    итоговую стоимость и календарные накладки в Python, после чего вызывает живую генерацию письма КП.
     """
     selection = await _get_owned_selection(db, selection_id, manager_id, use_select_stmt=True)
     client = await verify_client_owned_by_manager(db, selection.client_id, manager_id)
 
     loaded_pairs = await _load_and_validate_selected_pairs(db, payload.final_items)
-    today = today_local()
 
     candidates: list[ScoredEventCandidate] = []
     chosen_tariffs: list[TariffOptionOut] = []
     for event, tariff, _ in loaded_pairs:
-        tariff_opt = build_tariff_option(tariff, today)
+        if tariff.base_price is None:
+            raise WorkspaceValidationError(
+                f"Невозможно сформировать КП для мероприятия «{event.canonical_title}» с тарифом "
+                f"«{tariff.tariff_name}» без известной цены («По запросу»)."
+            )
+        tariff_opt = build_tariff_option(tariff)
         chosen_tariffs.append(tariff_opt)
-        is_on_request = tariff_opt.actual_price is None
         candidates.append(
             ScoredEventCandidate(
                 event=event,
                 rrf_score=0.0,
                 all_tariffs=[tariff_opt],
-                priced_tariffs=[] if is_on_request else [tariff_opt],
-                on_request_tariffs=[tariff_opt] if is_on_request else [],
+                priced_tariffs=[tariff_opt],
             )
         )
 
-    total_actual = round(sum(t.actual_price or 0.0 for t in chosen_tariffs), 2)
-    total_base = round(sum(t.base_price or 0.0 for t in chosen_tariffs), 2)
-    total_savings = round(sum(t.savings or 0.0 for t in chosen_tariffs), 2)
-    deadlines = [
-        t.early_bird_deadline
-        for t in chosen_tariffs
-        if (t.savings or 0.0) > 0 and t.early_bird_deadline is not None
-    ]
-    earliest_deadline = min(deadlines) if deadlines else None
-    has_on_request = any(t.actual_price is None for t in chosen_tariffs)
+    total_price = round(sum(t.price or 0.0 for t in chosen_tariffs), 2)
+    free_tariff_count = sum(1 for t in chosen_tariffs if (t.price or 0.0) == 0.0)
     date_conflict = has_offline_date_conflict(candidates)
     matched_speaker_count = sum(1 for t in chosen_tariffs if t.participation_role == "speaker")
 
@@ -729,12 +753,10 @@ async def generate_selection_pitch_workspace(
     combo = EvaluatedCombo(
         candidates=tuple(candidates),
         chosen_tariffs=tuple(chosen_tariffs),
-        total_actual_price=total_actual,
-        total_base_price=total_base,
-        total_savings=total_savings,
-        earliest_deadline=earliest_deadline,
+        total_price=total_price,
+        free_tariff_count=free_tariff_count,
         combo_score=0.0,
-        is_over_budget_tolerance=total_actual > budget_max,
+        is_over_budget_tolerance=total_price > budget_max,
         roles_strictly_matched=True,
         has_date_conflict=date_conflict,
         matched_speaker_count=matched_speaker_count,
@@ -745,7 +767,6 @@ async def generate_selection_pitch_workspace(
         raw_notes,
         profile,
         combo,
-        has_on_request=has_on_request,
     )
 
     if selection.status == "draft":
@@ -759,6 +780,73 @@ async def generate_selection_pitch_workspace(
     )
 
 
+def _to_event_document_out(doc: EventDocument) -> EventDocumentOut:
+    """Преобразует ORM-модель EventDocument в схему EventDocumentOut."""
+    return EventDocumentOut(
+        id=doc.id,
+        original_filename=doc.original_filename,
+        file_size_bytes=doc.file_size_bytes,
+        created_at=doc.created_at,
+        is_file_available=bool(doc.storage_path is not None and doc.file_deleted_at is None),
+    )
+
+
+def _build_catalog_event_item(
+    ev: Event,
+    tariffs: list[TariffOptionOut],
+    documents: list[EventDocumentOut],
+) -> CatalogEventItemOut:
+    """Собирает карточку CatalogEventItemOut с расчетом полноты (missing_fields_count / labels)."""
+    source_urls = [str(u) for u in (ev.source_urls or []) if u]
+    primary_url = source_urls[0] if source_urls else None
+    has_regulation = bool((ev.full_regulation_markdown or "").strip())
+    _, _, missing_count, missing_labels = evaluate_event_completeness(
+        summary=ev.summary,
+        regulation_md=ev.full_regulation_markdown,
+        tariffs=tariffs,
+        is_online=bool(ev.is_online),
+        city=ev.city,
+        venue=ev.venue,
+        themes=ev.themes,
+        source_urls=source_urls,
+        extra_warnings=ev.missing_data_warnings or (),
+    )
+    return CatalogEventItemOut(
+        event_id=ev.id,
+        canonical_title=ev.canonical_title,
+        event_format=normalize_event_format(ev.event_format),
+        city=ev.city,
+        is_online=bool(ev.is_online),
+        venue=ev.venue,
+        start_date=ev.start_date,
+        end_date=ev.end_date,
+        summary=ev.summary,
+        themes=list(ev.themes or []),
+        tariffs=tariffs,
+        website_url=primary_url,
+        source_urls=source_urls,
+        has_regulation=has_regulation,
+        missing_fields_count=missing_count,
+        missing_fields_labels=missing_labels,
+        documents=documents,
+        data_status=normalize_data_status(ev.data_status),
+        missing_data_warnings=list(ev.missing_data_warnings or []),
+    )
+
+
+def _build_event_detail(
+    ev: Event,
+    tariffs: list[TariffOptionOut],
+    documents: list[EventDocumentOut],
+) -> EventDetailOut:
+    """Собирает полную карточку EventDetailOut (включая Markdown-регламент и прикрепленные PDF)."""
+    base = _build_catalog_event_item(ev, tariffs, documents)
+    return EventDetailOut(
+        **base.model_dump(),
+        full_regulation_markdown=ev.full_regulation_markdown,
+    )
+
+
 async def list_catalog_events(
     db: AsyncSession,
     *,
@@ -769,10 +857,9 @@ async def list_catalog_events(
     date_to: datetime.date | None = None,
 ) -> ManagerEventsCatalogOut:
     """
-    Загружает из БД мероприятия и их тарифы для вкладки «База мероприятий» в кабинете менеджера
+    Загружает из БД мероприятия, их тарифы и прикрепленные PDF-документы для вкладки «База мероприятий»
     с фильтрацией по статусу, городу, формату и диапазону дат.
     """
-    today = today_local()
     events_out: list[CatalogEventItemOut] = []
 
     ev_stmt = select(Event)
@@ -808,7 +895,8 @@ async def list_catalog_events(
     ev_res = await db.execute(ev_stmt)
     db_events = ev_res.scalars().all()
 
-    tariffs_by_event: dict[int, list[TariffOptionOut]] = {}
+    tariffs_by_event: dict[int, list[TariffOptionOut]] = defaultdict(list)
+    docs_by_event: dict[int, list[EventDocumentOut]] = defaultdict(list)
     if db_events:
         event_ids = [ev.id for ev in db_events]
         tar_stmt = (
@@ -818,27 +906,23 @@ async def list_catalog_events(
         )
         tar_res = await db.execute(tar_stmt)
         for t in tar_res.scalars().all():
-            tariffs_by_event.setdefault(t.event_id, []).append(build_tariff_option(t, today))
+            tariffs_by_event[t.event_id].append(build_tariff_option(t))
+
+        doc_stmt = (
+            select(EventDocument)
+            .where(EventDocument.event_id.in_(event_ids))
+            .order_by(EventDocument.created_at.desc(), EventDocument.id.desc())
+        )
+        doc_res = await db.execute(doc_stmt)
+        for doc in doc_res.scalars().all():
+            docs_by_event[doc.event_id].append(_to_event_document_out(doc))
 
     for ev in db_events:
-        fmt = normalize_event_format(ev.event_format)
-        primary_url = ev.source_urls[0] if (ev.source_urls and len(ev.source_urls) > 0) else None
         events_out.append(
-            CatalogEventItemOut(
-                event_id=ev.id,
-                canonical_title=ev.canonical_title,
-                event_format=fmt,
-                city=ev.city,
-                is_online=ev.is_online,
-                venue=ev.venue,
-                start_date=ev.start_date,
-                end_date=ev.end_date,
-                summary=ev.summary,
-                themes=list(ev.themes or []),
-                tariffs=tariffs_by_event.get(ev.id, []),
-                website_url=primary_url,
-                data_status=normalize_data_status(ev.data_status),
-                missing_data_warnings=list(ev.missing_data_warnings or []),
+            _build_catalog_event_item(
+                ev,
+                tariffs_by_event.get(ev.id, []),
+                docs_by_event.get(ev.id, []),
             )
         )
 
@@ -846,6 +930,333 @@ async def list_catalog_events(
         total_count=len(events_out),
         events=events_out,
     )
+
+
+async def _try_compute_event_embedding(
+    title: str,
+    summary: str,
+    themes: Sequence[str],
+) -> list[float] | None:
+    """Вычисляет вектор summary_embedding с безопасной деградацией при отсутствии ключа или сбое шлюза."""
+    emb_text = f"{title}. {summary}. Темы: {', '.join(themes)}".strip()
+    try:
+        return await get_embedding(emb_text)
+    except (RuntimeError, APIError, httpx.HTTPError, TimeoutError, ValueError) as exc:
+        logger.warning(
+            "Не удалось вычислить summary_embedding для мероприятия %r: %s",
+            title,
+            exc,
+        )
+        return None
+
+
+async def _safe_sync_event_chunks(
+    db: AsyncSession,
+    event: Event,
+    regulation_md: str,
+) -> None:
+    """Синхронизирует чанки регламента, безопасно обрабатывая недоступность шлюза эмбеддингов."""
+    try:
+        await _sync_event_chunks(db, event, regulation_md)
+    except (RuntimeError, APIError, httpx.HTTPError, TimeoutError, ValueError) as exc:
+        logger.warning(
+            "Не удалось синхронизировать чанки регламента для event_id=%s: %s",
+            event.id,
+            exc,
+        )
+
+
+async def _load_event_tariffs_and_docs(
+    db: AsyncSession,
+    event_id: int,
+) -> tuple[list[EventTariff], list[EventDocument]]:
+    """Загружает актуальные тарифы и прикрепленные PDF-документы одного мероприятия."""
+    tar_res = await db.execute(
+        select(EventTariff)
+        .where(EventTariff.event_id == event_id)
+        .order_by(EventTariff.id.asc())
+    )
+    doc_res = await db.execute(
+        select(EventDocument)
+        .where(EventDocument.event_id == event_id)
+        .order_by(EventDocument.created_at.desc(), EventDocument.id.desc())
+    )
+    return list(tar_res.scalars().all()), list(doc_res.scalars().all())
+
+
+async def get_event_detail(
+    db: AsyncSession,
+    event_id: int,
+) -> EventDetailOut:
+    """Возвращает полную карточку мероприятия (включая регламент, тарифы и PDF-документы)."""
+    ev = await db.get(Event, event_id)
+    if ev is None:
+        raise WorkspaceNotFoundError(f"Мероприятие с ID={event_id} не найдено.")
+
+    tariffs, docs = await _load_event_tariffs_and_docs(db, ev.id)
+    return _build_event_detail(
+        ev,
+        [build_tariff_option(t) for t in tariffs],
+        [_to_event_document_out(d) for d in docs],
+    )
+
+
+async def create_event_manual(
+    db: AsyncSession,
+    payload: EventCreateManualIn,
+) -> EventDetailOut:
+    """
+    Создает карточку мероприятия вручную по полям: сохраняет Event и EventTariff,
+    вычисляет summary_embedding, чанки регламента, data_status и missing_fields_count.
+    """
+    embedding_vec = await _try_compute_event_embedding(
+        payload.canonical_title,
+        payload.summary,
+        payload.themes,
+    )
+
+    event = Event(
+        canonical_title=payload.canonical_title,
+        normalized_title=payload.canonical_title.strip().lower(),
+        event_format=payload.event_format,
+        city=payload.city,
+        is_online=payload.is_online,
+        venue=payload.venue,
+        start_date=payload.start_date,
+        end_date=payload.end_date,
+        summary=payload.summary,
+        full_regulation_markdown=payload.full_regulation_markdown,
+        themes=list(payload.themes),
+        source_urls=list(payload.source_urls),
+        summary_embedding=embedding_vec,
+        last_scraped_at=datetime.datetime.now(datetime.UTC),
+    )
+    db.add(event)
+    await db.flush()
+
+    tariff_rows: list[EventTariff] = []
+    for t_in in payload.tariffs:
+        t_row = EventTariff(
+            event_id=event.id,
+            tariff_name=t_in.tariff_name,
+            participation_role=t_in.participation_role,
+            base_price=t_in.price,
+            is_vat_included=t_in.is_vat_included,
+            included_benefits=t_in.included_benefits,
+        )
+        db.add(t_row)
+        tariff_rows.append(t_row)
+    await db.flush()
+
+    data_status, warnings, _, _ = evaluate_event_completeness(
+        summary=event.summary,
+        regulation_md=event.full_regulation_markdown,
+        tariffs=tariff_rows,
+        is_online=bool(event.is_online),
+        city=event.city,
+        venue=event.venue,
+        themes=event.themes,
+        source_urls=event.source_urls,
+    )
+    event.data_status = data_status
+    event.missing_data_warnings = warnings
+    event.is_active = data_status == "ready"
+
+    await _safe_sync_event_chunks(db, event, event.full_regulation_markdown or "")
+    await db.flush()
+
+    detail_out = _build_event_detail(
+        event,
+        [build_tariff_option(t) for t in tariff_rows],
+        [],
+    )
+    await db.commit()
+    return detail_out
+
+
+async def _sync_manual_event_tariffs(
+    db: AsyncSession,
+    event_id: int,
+    incoming_tariffs: list[EventTariffWriteIn],
+) -> list[EventTariff]:
+    """Синхронизирует список тарифов события при ручном редактировании (update / insert / delete)."""
+    existing_res = await db.execute(
+        select(EventTariff)
+        .where(EventTariff.event_id == event_id)
+        .order_by(EventTariff.id.asc())
+    )
+    existing_tariffs = list(existing_res.scalars().all())
+    existing_by_id = {t.id: t for t in existing_tariffs}
+
+    seen_ids: set[int] = set()
+    for t_in in incoming_tariffs:
+        if t_in.tariff_id is not None:
+            if t_in.tariff_id in seen_ids:
+                raise WorkspaceValidationError(
+                    f"Дублирование tariff_id={t_in.tariff_id} в списке тарифов не допускается."
+                )
+            if t_in.tariff_id not in existing_by_id:
+                raise WorkspaceValidationError(
+                    f"Тариф ID={t_in.tariff_id} не принадлежит мероприятию ID={event_id}."
+                )
+            seen_ids.add(t_in.tariff_id)
+
+    for t_in in incoming_tariffs:
+        if t_in.tariff_id is not None:
+            row = existing_by_id[t_in.tariff_id]
+            row.tariff_name = t_in.tariff_name
+            row.participation_role = t_in.participation_role
+            row.base_price = t_in.price
+            row.is_vat_included = t_in.is_vat_included
+            row.included_benefits = t_in.included_benefits
+        else:
+            db.add(
+                EventTariff(
+                    event_id=event_id,
+                    tariff_name=t_in.tariff_name,
+                    participation_role=t_in.participation_role,
+                    base_price=t_in.price,
+                    is_vat_included=t_in.is_vat_included,
+                    included_benefits=t_in.included_benefits,
+                )
+            )
+
+    for existing_id, row in existing_by_id.items():
+        if existing_id not in seen_ids:
+            await db.delete(row)
+
+    await db.flush()
+    refreshed_res = await db.execute(
+        select(EventTariff)
+        .where(EventTariff.event_id == event_id)
+        .order_by(EventTariff.id.asc())
+    )
+    return list(refreshed_res.scalars().all())
+
+
+async def update_event_manual(
+    db: AsyncSession,
+    event_id: int,
+    payload: EventUpdateIn,
+) -> EventDetailOut:
+    """
+    Попольное редактирование карточки мероприятия и синхронизация тарифов:
+    пересчитывает summary_embedding (при изменении title/summary/themes), чанки регламента
+    (при изменении full_regulation_markdown), data_status/missing_fields_count и сбрасывает llm_cache.
+    """
+    event = await db.get(Event, event_id)
+    if event is None:
+        raise WorkspaceNotFoundError(f"Мероприятие с ID={event_id} не найдено.")
+
+    fields_set = payload.model_fields_set
+
+    new_start_date = (
+        payload.start_date
+        if ("start_date" in fields_set and payload.start_date is not None)
+        else event.start_date
+    )
+    new_end_date = (
+        payload.end_date
+        if ("end_date" in fields_set and payload.end_date is not None)
+        else event.end_date
+    )
+    if new_end_date < new_start_date:
+        raise WorkspaceValidationError("Дата окончания не может быть раньше даты начала.")
+
+    new_city = payload.city if "city" in fields_set else event.city
+    new_is_online = (
+        payload.is_online
+        if ("is_online" in fields_set and payload.is_online is not None)
+        else bool(event.is_online)
+    )
+    if not new_city and not new_is_online:
+        raise WorkspaceValidationError("Укажите город или выберите онлайн-формат.")
+
+    embedding_needs_update = False
+    regulation_changed = False
+    tariffs_changed = False
+
+    if "canonical_title" in fields_set and payload.canonical_title is not None:
+        if payload.canonical_title != event.canonical_title:
+            embedding_needs_update = True
+        event.canonical_title = payload.canonical_title
+        event.normalized_title = payload.canonical_title.strip().lower()
+    if "event_format" in fields_set and payload.event_format is not None:
+        event.event_format = payload.event_format
+    if "city" in fields_set:
+        event.city = new_city
+    if "is_online" in fields_set and payload.is_online is not None:
+        event.is_online = new_is_online
+    if "venue" in fields_set:
+        event.venue = payload.venue
+    if "start_date" in fields_set and payload.start_date is not None:
+        event.start_date = new_start_date
+    if "end_date" in fields_set and payload.end_date is not None:
+        event.end_date = new_end_date
+    if "summary" in fields_set and payload.summary is not None:
+        if payload.summary != event.summary:
+            embedding_needs_update = True
+        event.summary = payload.summary
+    if "themes" in fields_set and payload.themes is not None:
+        if list(payload.themes) != list(event.themes or []):
+            embedding_needs_update = True
+        event.themes = list(payload.themes)
+    if "source_urls" in fields_set and payload.source_urls is not None:
+        event.source_urls = list(payload.source_urls)
+    if "full_regulation_markdown" in fields_set:
+        if payload.full_regulation_markdown != event.full_regulation_markdown:
+            regulation_changed = True
+        event.full_regulation_markdown = payload.full_regulation_markdown
+
+    if "tariffs" in fields_set and payload.tariffs is not None:
+        current_tariffs = await _sync_manual_event_tariffs(db, event.id, payload.tariffs)
+        tariffs_changed = True
+        _, current_docs = await _load_event_tariffs_and_docs(db, event.id)
+    else:
+        current_tariffs, current_docs = await _load_event_tariffs_and_docs(db, event.id)
+
+    prior_warnings = list(event.missing_data_warnings or [])
+    if tariffs_changed:
+        prior_warnings = [w for w in prior_warnings if w not in _MANUAL_TARIFF_CLEARED_WARNINGS]
+
+    computed_status, computed_warnings, _, _ = evaluate_event_completeness(
+        summary=event.summary,
+        regulation_md=event.full_regulation_markdown,
+        tariffs=current_tariffs,
+        is_online=bool(event.is_online),
+        city=event.city,
+        venue=event.venue,
+        themes=event.themes,
+        source_urls=event.source_urls,
+        extra_warnings=prior_warnings,
+    )
+    event.missing_data_warnings = computed_warnings
+    if event.data_status != "archived":
+        event.data_status = computed_status
+        event.is_active = computed_status == "ready"
+
+    if embedding_needs_update:
+        new_vec = await _try_compute_event_embedding(
+            event.canonical_title,
+            event.summary,
+            event.themes or [],
+        )
+        if new_vec is not None:
+            event.summary_embedding = new_vec
+
+    if regulation_changed:
+        await _safe_sync_event_chunks(db, event, event.full_regulation_markdown or "")
+
+    await invalidate_rag_cache(db, event.id)
+    await db.flush()
+
+    detail_out = _build_event_detail(
+        event,
+        [build_tariff_option(t) for t in current_tariffs],
+        [_to_event_document_out(d) for d in current_docs],
+    )
+    await db.commit()
+    return detail_out
 
 
 @dataclass
