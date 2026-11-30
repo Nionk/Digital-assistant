@@ -98,3 +98,6 @@ backend/alembic/README
 
 # Audit & diagnostic dumps
 repo_structure.txt
+
+# Local PDF storage
+backend/storage/pdfs/

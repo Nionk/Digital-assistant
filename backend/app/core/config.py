@@ -90,9 +90,22 @@ class Settings(BaseSettings):
     # Budget Vision OCR & PDF Limits
     VISION_OCR_MODEL: str | None = None
     VISION_OCR_MAX_PAGES_AUTO: int = Field(default=3, ge=1, le=20)
-    VISION_OCR_MAX_PAGES_MANUAL: int = Field(default=6, ge=1, le=20)
+    VISION_OCR_MAX_PAGES_MANUAL: int = Field(default=10, ge=1, le=20)
     VISION_OCR_MAX_PAGES_PER_RUN: int = Field(default=20, ge=0, le=200)
     SCRAPER_MAX_PDF_BYTES: int = Field(default=15 * 1024 * 1024, ge=1024 * 1024)
+
+    # PDF Storage & Retention TTL
+    PDF_STORAGE_DIR: str = str(BACKEND_DIR / "storage" / "pdfs")
+    PDF_RETENTION_DAYS: int = Field(default=90, ge=1, le=3650)
+
+    @field_validator("PDF_STORAGE_DIR", mode="before")
+    @classmethod
+    def normalize_pdf_storage_dir(cls, v: object) -> str:
+        """При пустом значении в .env использует каталог хранения PDF по умолчанию."""
+        if v is None:
+            return str(BACKEND_DIR / "storage" / "pdfs")
+        cleaned = str(v).strip()
+        return cleaned or str(BACKEND_DIR / "storage" / "pdfs")
 
     @field_validator("VISION_OCR_MODEL", mode="before")
     @classmethod
