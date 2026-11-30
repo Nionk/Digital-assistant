@@ -15,8 +15,7 @@ import type {
   ScraperRunSourceLogOut,
   ScraperRunStatus,
 } from "@/api/types";
-import { Badge } from "@/components/ui/badge";
-import { cn } from "@/lib/utils";
+import { StatusDot } from "@/components/ui/status-dot";
 import {
   formatShortDateRu,
   getRunStatusMeta,
@@ -26,14 +25,20 @@ import {
 export function RunStatusBadge({ status }: { status: ScraperRunStatus }) {
   const meta = getRunStatusMeta(status);
   return (
-    <Badge
-      variant={meta.badgeVariant}
-      asSlanted={false}
-      className="text-[11px] font-sans not-italic"
+    <span
+      className="inline-flex items-center gap-1.5 text-xs font-medium"
+      style={{ color: "var(--ink-primary)" }}
     >
-      {meta.isActive && <Loader2 className="h-3 w-3 animate-spin" />}
+      {meta.isActive ? (
+        <Loader2
+          className="h-3.5 w-3.5 animate-spin shrink-0"
+          style={{ color: "var(--accent)" }}
+        />
+      ) : (
+        <StatusDot tone={meta.tone} size="md" />
+      )}
       <span>{meta.label}</span>
-    </Badge>
+    </span>
   );
 }
 
@@ -46,82 +51,77 @@ export function RunTriggerBadges({
 }) {
   const trigger = getTriggerLabel(triggeredBy, dryRun);
   return (
-    <div className="inline-flex flex-wrap items-center gap-1.5">
-      {dryRun ? (
-        <Badge
-          variant="ebTeal"
-          asSlanted={false}
-          className="text-[11px] font-sans not-italic"
-        >
-          Пробный (Dry Run)
-        </Badge>
-      ) : (
-        <Badge
-          variant={trigger.badgeVariant}
-          asSlanted={false}
-          className="text-[11px] font-sans not-italic"
-        >
-          {trigger.label}
-        </Badge>
-      )}
-    </div>
+    <span
+      className="text-xs font-medium"
+      style={{
+        color: trigger.isDryRun ? "var(--accent)" : "var(--ink-muted)",
+      }}
+    >
+      · {trigger.label}
+    </span>
   );
 }
 
 export function RunMetricsStrip({ run }: { run: ScraperRunDetailOut }) {
+  const rejectedTotal =
+    run.rejected_b2c + run.rejected_geo + run.rejected_past;
+  const rejectedTooltip = `Непрофильные (B2C): ${run.rejected_b2c} · Не РФ/онлайн: ${run.rejected_geo} · Прошедшие: ${run.rejected_past}`;
+
   const metrics = [
     {
-      label: "Найдено URL",
+      label: "Найдено ссылок",
       value: run.urls_discovered,
-      accent: "text-white",
+      color: "var(--ink-primary)",
+      title: undefined as string | undefined,
     },
     {
-      label: "Создано",
+      label: "Добавлено",
       value: run.events_created,
-      accent: "text-[#34D399]",
+      color:
+        run.events_created > 0 ? "var(--dot-success)" : "var(--ink-muted)",
+      title: undefined as string | undefined,
     },
     {
       label: "Обновлено",
       value: run.events_updated,
-      accent: "text-[#60A5FA]",
+      color: run.events_updated > 0 ? "var(--accent)" : "var(--ink-muted)",
+      title: undefined as string | undefined,
     },
     {
-      label: "Отсеяно B2C",
-      value: run.rejected_b2c,
-      accent: "text-[#D1D5DB]",
-    },
-    {
-      label: "Не РФ / онлайн",
-      value: run.rejected_geo,
-      accent: "text-[#D1D5DB]",
-    },
-    {
-      label: "Прошедших",
-      value: run.rejected_past,
-      accent: "text-[#D1D5DB]",
+      label: "Отсеяно",
+      value: rejectedTotal,
+      color: "var(--ink-secondary)",
+      title: rejectedTooltip,
     },
     {
       label: "Ошибок",
       value: run.errors_count,
-      accent: run.errors_count > 0 ? "text-[#FCA5A5]" : "text-[#8E95A0]",
+      color: run.errors_count > 0 ? "var(--dot-danger)" : "var(--ink-muted)",
+      title: undefined as string | undefined,
     },
   ];
 
   return (
-    <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
       {metrics.map((m) => (
         <div
           key={m.label}
-          className="rounded-[6px] border border-[#21262F] bg-[#0E1116] px-2.5 py-2"
+          title={m.title}
+          className="rounded-[6px] border px-3 py-2"
+          style={{
+            borderColor: "var(--border-hairline)",
+            backgroundColor: "var(--bg-hover)",
+          }}
         >
-          <div className="text-[10px] leading-tight text-[#8E95A0] truncate">
+          <div
+            className="text-xs leading-tight"
+            style={{ color: "var(--ink-muted)" }}
+          >
             {m.label}
           </div>
           <div
-            className={cn(
-              "mt-0.5 text-sm font-semibold tabular-nums",
-              m.accent
-            )}
+            className="mt-1 text-sm font-semibold tabular-nums"
+            style={{ color: m.color }}
           >
             {m.value}
           </div>
@@ -144,52 +144,71 @@ function SavedEventRow({
   const canOpenDrawer = Boolean(event.event_id && onOpenEventDetails);
 
   return (
-    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 rounded-[6px] border border-[#21262F] bg-[#12161A] px-2.5 py-2 transition-colors hover:border-[#7C5A20]/60">
+    <div
+      className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 rounded-[6px] border px-3 py-2.5 transition-colors duration-150 hover:border-[var(--border-control)]"
+      style={{
+        borderColor: "var(--border-hairline)",
+        backgroundColor: "var(--bg-surface)",
+      }}
+    >
       <div className="min-w-0 space-y-1">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Badge
-            variant={isCreated ? "ebEmerald" : "ebBlue"}
-            asSlanted={false}
-            className="text-[10px] font-sans not-italic"
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span
+            className="inline-flex items-center gap-1.5 text-xs font-medium shrink-0"
+            style={{
+              color: isCreated ? "var(--dot-success)" : "var(--accent)",
+            }}
           >
-            {isCreated ? "Создано" : "Обновлено"}
-          </Badge>
+            <StatusDot tone={isCreated ? "success" : "accent"} size="sm" />
+            <span>{isCreated ? "Создано" : "Обновлено"}</span>
+          </span>
+
           {isNeedsEnrichment && (
-            <Badge
-              variant="ebAmber"
-              asSlanted={false}
-              className="text-[10px] font-sans not-italic"
+            <span
+              className="inline-flex items-center gap-1 text-xs shrink-0"
+              style={{ color: "var(--dot-warning)" }}
             >
-              Дозаполнить
-            </Badge>
+              <span>· Дозаполнить</span>
+            </span>
           )}
+
           {canOpenDrawer ? (
             <button
               type="button"
               onClick={() => onOpenEventDetails?.(event.event_id!)}
-              title="Открыть карточку мероприятия в каталоге"
-              className="inline-flex items-center gap-1 text-left text-xs font-medium text-white hover:text-[#E5C378] transition-colors cursor-pointer min-w-0"
+              title="Открыть паспорт мероприятия в каталоге"
+              className="ex-focus-ring inline-flex items-center gap-1 text-left text-xs font-semibold transition-colors hover:text-[var(--accent)] cursor-pointer min-w-0"
+              style={{ color: "var(--ink-primary)" }}
             >
               <span className="break-words">{event.title}</span>
-              <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[#E5C378]" />
+              <ChevronRight
+                className="h-3.5 w-3.5 shrink-0"
+                style={{ color: "var(--accent)" }}
+              />
             </button>
           ) : (
-            <span className="text-xs font-medium text-white break-words">
+            <span
+              className="text-xs font-semibold break-words"
+              style={{ color: "var(--ink-primary)" }}
+            >
               {event.title}
             </span>
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#8E95A0]">
+        <div
+          className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs"
+          style={{ color: "var(--ink-muted)" }}
+        >
           {formattedDate && (
             <span className="inline-flex items-center gap-1 tabular-nums">
-              <Calendar className="h-3 w-3 text-[#7C5A20]" />
+              <Calendar className="h-3 w-3 shrink-0" strokeWidth={1.75} />
               <span>{formattedDate}</span>
             </span>
           )}
           {event.city && (
             <span className="inline-flex items-center gap-1">
-              <MapPin className="h-3 w-3 text-[#7C5A20]" />
+              <MapPin className="h-3 w-3 shrink-0" strokeWidth={1.75} />
               <span>{event.city}</span>
             </span>
           )}
@@ -198,10 +217,11 @@ function SavedEventRow({
               href={event.url}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 font-mono text-[10px] text-[#E5C378]/90 hover:text-[#E5C378] hover:underline truncate max-w-[300px]"
+              className="inline-flex items-center gap-1 font-mono text-xs hover:underline truncate max-w-[300px]"
+              style={{ color: "var(--accent)" }}
             >
               <span className="truncate">{event.url}</span>
-              <ExternalLink className="h-2.5 w-2.5 shrink-0" />
+              <ExternalLink className="h-3 w-3 shrink-0" />
             </a>
           )}
         </div>
@@ -216,17 +236,25 @@ function CandidateUrlsPreview({ urls }: { urls: string[] }) {
   const hiddenCount = Math.max(0, urls.length - 5);
 
   return (
-    <div className="space-y-1.5">
-      <div className="flex items-center justify-between gap-2 text-[10px] font-semibold uppercase tracking-wider text-[#8E95A0]">
-        <span className="inline-flex items-center gap-1">
-          <Link2 className="h-3 w-3 text-[#E5C378]" />
+    <div className="space-y-2">
+      <div
+        className="flex items-center justify-between gap-2 text-xs font-medium"
+        style={{ color: "var(--ink-muted)" }}
+      >
+        <span className="inline-flex items-center gap-1.5 tabular-nums">
+          <Link2
+            className="h-3.5 w-3.5"
+            style={{ color: "var(--accent)" }}
+            strokeWidth={1.75}
+          />
           <span>Отобранные URL ({urls.length})</span>
         </span>
         {hiddenCount > 0 && (
           <button
             type="button"
             onClick={() => setExpanded((prev) => !prev)}
-            className="text-[10px] font-medium normal-case text-[#E5C378] hover:underline cursor-pointer"
+            className="ex-focus-ring text-xs font-medium hover:underline cursor-pointer"
+            style={{ color: "var(--accent)" }}
           >
             {expanded ? "Свернуть" : `Показать все (+${hiddenCount})`}
           </button>
@@ -240,10 +268,15 @@ function CandidateUrlsPreview({ urls }: { urls: string[] }) {
             href={url}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 rounded-[4px] border border-[#21262F] bg-[#12161A] px-2 py-1 font-mono text-[10px] text-[#E5C378]/90 hover:border-[#7C5A20] hover:text-[#E5C378] transition-colors max-w-full"
+            className="inline-flex items-center gap-1 rounded-[5px] border px-2 py-1 font-mono text-xs transition-colors hover:border-[var(--accent)] max-w-full"
+            style={{
+              borderColor: "var(--border-control)",
+              backgroundColor: "var(--bg-surface)",
+              color: "var(--accent)",
+            }}
           >
             <span className="truncate max-w-[280px]">{url}</span>
-            <ExternalLink className="h-2.5 w-2.5 shrink-0" />
+            <ExternalLink className="h-3 w-3 shrink-0" />
           </a>
         ))}
       </div>
@@ -262,7 +295,14 @@ export function SourceLogsBreakdown({
 }) {
   if (logs.length === 0) {
     return (
-      <div className="rounded-[6px] border border-[#21262F] bg-[#0E1116] px-3 py-2.5 text-xs text-[#8E95A0]">
+      <div
+        className="rounded-[8px] border px-3.5 py-3 text-xs"
+        style={{
+          borderColor: "var(--border-hairline)",
+          backgroundColor: "var(--bg-hover)",
+          color: "var(--ink-muted)",
+        }}
+      >
         {isRunning
           ? "Ожидаем завершения обработки первой площадки..."
           : "Детализация по площадкам отсутствует."}
@@ -282,72 +322,115 @@ export function SourceLogsBreakdown({
         return (
           <div
             key={`${log.source_key}-${idx}`}
-            className="rounded-[8px] border border-[#21262F] bg-[#0E1116] overflow-hidden"
+            className="rounded-[8px] border overflow-hidden"
+            style={{
+              borderColor: "var(--border-hairline)",
+              backgroundColor: "var(--bg-surface)",
+            }}
           >
             {/* Сводная строка площадки */}
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 px-3 py-2.5 bg-[#12161A]/75">
+            <div
+              className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 px-3.5 py-2.5"
+              style={{ backgroundColor: "var(--bg-hover)" }}
+            >
               <div className="min-w-0">
-                <div className="text-xs font-semibold text-white truncate">
+                <div
+                  className="text-xs font-semibold truncate"
+                  style={{ color: "var(--ink-primary)" }}
+                >
                   {log.display_name || log.source_key}
-                </div>
-                <div className="text-[10px] font-mono text-[#8E95A0]">
-                  {log.source_key}
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs tabular-nums">
-                <span className="text-[#8E95A0]">
-                  Найдено:{" "}
-                  <strong className="text-[#D1D5DB]">{log.discovered_total}</strong>
-                  {" / "}
-                  <strong className="text-[#E5C378]" title="Новых отобрано">
-                    {log.selected_new_count}
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums">
+                <span style={{ color: "var(--ink-muted)" }}>
+                  Ссылок:{" "}
+                  <strong style={{ color: "var(--ink-primary)" }}>
+                    {log.discovered_total}
                   </strong>
-                </span>
-
-                <span>
-                  <span className="text-[#34D399]">+{log.events_created}</span>
-                  <span className="text-[#8E95A0]"> / </span>
-                  <span className="text-[#60A5FA]">~{log.events_updated}</span>
-                </span>
-
-                <span
-                  className="text-[#8E95A0]"
-                  title={`B2C: ${log.rejected_b2c}, Гео: ${log.rejected_geo}, Прошедшие: ${log.rejected_past}`}
-                >
-                  Отсеяно:{" "}
-                  <strong className="text-[#D1D5DB]">{rejectedTotal}</strong>
-                  {rejectedTotal > 0 && (
-                    <span className="ml-1 text-[10px]">
-                      ({log.rejected_b2c}/{log.rejected_geo}/{log.rejected_past})
-                    </span>
+                  {log.selected_new_count > 0 && (
+                    <span> (отобрано {log.selected_new_count})</span>
                   )}
                 </span>
 
+                <span style={{ color: "var(--ink-muted)" }}>
+                  Добавлено:{" "}
+                  <strong
+                    style={{
+                      color:
+                        log.events_created > 0
+                          ? "var(--dot-success)"
+                          : "var(--ink-secondary)",
+                    }}
+                  >
+                    {log.events_created}
+                  </strong>
+                </span>
+
+                <span style={{ color: "var(--ink-muted)" }}>
+                  Обновлено:{" "}
+                  <strong
+                    style={{
+                      color:
+                        log.events_updated > 0
+                          ? "var(--accent)"
+                          : "var(--ink-secondary)",
+                    }}
+                  >
+                    {log.events_updated}
+                  </strong>
+                </span>
+
+                <span
+                  style={{ color: "var(--ink-muted)" }}
+                  title={`Непрофильные (B2C): ${log.rejected_b2c} · Не РФ/онлайн: ${log.rejected_geo} · Прошедшие: ${log.rejected_past}`}
+                >
+                  Отсеяно:{" "}
+                  <strong style={{ color: "var(--ink-secondary)" }}>
+                    {rejectedTotal}
+                  </strong>
+                </span>
+
                 {log.error ? (
-                  <span className="inline-flex items-center gap-1 text-[11px] text-[#FCA5A5]">
-                    <AlertCircle className="h-3.5 w-3.5 shrink-0 text-[#F87171]" />
-                    <span className="break-words max-w-[260px]">{log.error}</span>
+                  <span
+                    className="inline-flex items-center gap-1 text-xs"
+                    style={{ color: "var(--dot-danger)" }}
+                  >
+                    <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                    <span className="break-words max-w-[260px]">
+                      {log.error}
+                    </span>
                   </span>
                 ) : log.errors_count > 0 ? (
-                  <span className="text-[11px] text-[#E59837]">
+                  <span
+                    className="text-xs font-medium"
+                    style={{ color: "var(--dot-warning)" }}
+                  >
                     Ошибок карточек: {log.errors_count}
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1 text-[11px] text-[#34D399]">
-                    <CheckCircle2 className="h-3.5 w-3.5" />
+                  <span
+                    className="inline-flex items-center gap-1 text-xs font-medium"
+                    style={{ color: "var(--dot-success)" }}
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" strokeWidth={1.85} />
                     <span>ОК</span>
                   </span>
                 )}
               </div>
             </div>
 
-            {/* Конкретные спарсенные мероприятия или отобранные ссылки */}
             {hasDetails && (
-              <div className="border-t border-[#21262F] px-3 py-2.5 space-y-2">
+              <div
+                className="border-t px-3.5 py-3 space-y-2"
+                style={{ borderColor: "var(--border-hairline)" }}
+              >
                 {savedEvents.length > 0 ? (
-                  <div className="space-y-1.5">
-                    <div className="text-[10px] font-semibold uppercase tracking-wider text-[#8E95A0]">
+                  <div className="space-y-2">
+                    <div
+                      className="text-xs font-medium tabular-nums"
+                      style={{ color: "var(--ink-muted)" }}
+                    >
                       Обработанные мероприятия ({savedEvents.length})
                     </div>
                     <div className="space-y-1.5">

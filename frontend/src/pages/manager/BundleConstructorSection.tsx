@@ -1,28 +1,18 @@
 import * as React from "react";
-import {
-  MapPin,
-  Globe,
-  Check,
-  Plus,
-  Compass,
-  Edit3,
-  Building,
-  ChevronRight,
-  ChevronDown,
-  AlertTriangle,
-} from "lucide-react";
+import { Check, ChevronDown, Compass, Edit3, Plus } from "lucide-react";
 import type { PrimaryBundleOut } from "@/api/types";
 import type {
   ComputedBundleItem,
   ComputedFinancialSummary,
 } from "@/store/useManagerStore";
 import { CalendarTimeline } from "@/components/ui/calendar-timeline";
-import { Badge } from "@/components/ui/badge";
 import { CustomSelect } from "@/components/ui/custom-select";
+import { StatusDot } from "@/components/ui/status-dot";
 import {
   FORMAT_LABELS,
   ROLE_BADGE_LABELS,
-  formatCalendarBadge,
+  formatEventCountdown,
+  formatEventDateUnified,
   formatRub,
 } from "@/lib/formatters";
 import { humanizeMissingDataWarnings } from "@/lib/warnings";
@@ -59,73 +49,88 @@ export function BundleConstructorSection({
 
   if (mainRows.length === 0 && alternativeRows.length === 0) {
     return (
-      <section className="rounded-[12px] border border-[#21262F] bg-[#0E1116] p-8 text-center shadow-sm">
-        <Compass className="mx-auto h-9 w-9 text-[#E5C378]" strokeWidth={1.5} />
-        <h3 className="mt-3 font-serif italic text-sm font-semibold text-[#E5C378]">
+      <section className="ex-sheet p-8 text-center">
+        <Compass
+          className="mx-auto h-7 w-7"
+          style={{ color: "var(--ink-muted)" }}
+          strokeWidth={1.5}
+        />
+        <h3
+          className="mt-3 text-sm font-semibold"
+          style={{ color: "var(--ink-primary)" }}
+        >
           Подходящих мероприятий не найдено
         </h3>
-        <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-[#8E95A0]">
-          По заданным критериям (город, период дат, формат, бюджет) в базе знаний
-          агентства нет активных площадок с известной стоимостью. Скорректируйте
-          параметры отбора в блоке выше или дополните цены во вкладке «База
-          площадок».
+        <p
+          className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed"
+          style={{ color: "var(--ink-muted)" }}
+        >
+          По заданным критериям (город, период, формат, бюджет) в базе агентства
+          нет активных площадок с известной стоимостью. Скорректируйте параметры
+          выше или дополните цены во вкладке «База площадок».
         </p>
       </section>
     );
   }
 
   return (
-    <section className="space-y-3">
-      {/* Шапка секции 02: Рекомендованный пакет и выбор тарифов */}
-      <div className="rounded-[12px] border border-[#262D35] bg-[#161B22] p-3.5 shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-baseline gap-2.5 min-w-0">
-            <span className="font-serif italic font-bold text-lg text-[#E5C378] select-none leading-none">
-              02
-            </span>
-            <h2 className="font-serif italic text-[17px] sm:text-[18px] font-semibold tracking-tight text-[#E5C378] leading-snug">
-              Рекомендованный пакет и выбор тарифов
-            </h2>
-          </div>
-
-          {primaryBundle && (
-            <div className="flex flex-wrap items-center gap-2 text-xs tabular-nums">
-              <span className="font-serif italic text-[11px] text-[#8E95A0]">
-                Базовый пакет:{" "}
-                <strong className="font-sans not-italic font-bold text-white">
-                  {primaryBundle.items.length} площ.
-                </strong>
-              </span>
-              <span className="text-[#3A4553]">·</span>
-              <span className="font-semibold text-white">
-                {formatRub(primaryBundle.total_price)}
-              </span>
-              {primaryBundle.is_over_budget_tolerance && (
-                <Badge
-                  variant="ebAmber"
-                  asSlanted={false}
-                  className="text-[11px]"
-                >
-                  Допуск +10%
-                </Badge>
-              )}
-            </div>
+    <section className="space-y-4">
+      {/* Заголовок секции без нумерации 02 */}
+      <div className="flex flex-wrap items-baseline justify-between gap-2 px-0.5">
+        <div className="min-w-0">
+          <h2
+            className="text-sm font-semibold"
+            style={{ color: "var(--ink-primary)" }}
+          >
+            Рекомендованный пакет
+          </h2>
+          {primaryBundle?.bundle_title && (
+            <p
+              className="mt-0.5 text-xs"
+              style={{ color: "var(--ink-muted)" }}
+            >
+              {primaryBundle.bundle_title}
+            </p>
           )}
         </div>
 
-        {primaryBundle?.bundle_title && (
-          <p className="mt-1.5 text-xs text-[#8E95A0]">
-            {primaryBundle.bundle_title}
-          </p>
+        {primaryBundle && (
+          <div
+            className="flex flex-wrap items-center gap-2.5 text-xs tabular-nums"
+            style={{ color: "var(--ink-secondary)" }}
+          >
+            <span>
+              Базовый состав:{" "}
+              <strong style={{ color: "var(--ink-primary)" }}>
+                {primaryBundle.items.length} площ.
+              </strong>{" "}
+              ·{" "}
+              <strong style={{ color: "var(--ink-primary)" }}>
+                {formatRub(primaryBundle.total_price)}
+              </strong>
+            </span>
+            {primaryBundle.is_over_budget_tolerance && (
+              <span
+                className="inline-flex items-center gap-1.5 font-medium"
+                style={{ color: "var(--dot-warning)" }}
+              >
+                <StatusDot tone="warning" size="sm" />
+                <span>Допуск +10%</span>
+              </span>
+            )}
+          </div>
         )}
       </div>
 
-      {/* Визуальная шкала «Календарь без пересечений по срокам» */}
+      {/* Хронологическая шкала без пересечений */}
       <CalendarTimeline items={timelineItems} />
 
-      {/* Горизонтальные строки мероприятий базового пакета */}
+      {/* Основные площадки пакета в едином листе */}
       {mainRows.length > 0 && (
-        <div className="space-y-2.5">
+        <div
+          className="ex-sheet divide-y"
+          style={{ borderColor: "var(--border-hairline)" }}
+        >
           {mainRows.map((row) => (
             <EventBuilderRow
               key={row.item.event_id}
@@ -149,29 +154,23 @@ export function BundleConstructorSection({
 
       {/* Дополнительные предложения для замены или расширения */}
       {alternativeRows.length > 0 && (
-        <div className="rounded-[12px] border border-[#262D35] bg-[#161B22] p-3.5 shadow-sm">
-          <div className="mb-2.5 flex items-center justify-between gap-2 border-b border-[#21262F] pb-2">
-            <div className="flex items-center gap-2">
-              <span
-                className="text-xs not-italic leading-none text-[#E5C378] select-none shrink-0"
-                aria-hidden="true"
-              >
-                ✦
-              </span>
-              <span className="font-serif italic text-xs font-semibold tracking-wide text-[#E5C378]">
-                Дополнительные предложения для замены или расширения
-              </span>
-            </div>
-            <Badge
-              variant="darkSubtle"
-              asSlanted={false}
-              className="text-[11px] tabular-nums"
+        <div className="space-y-2.5 pt-1">
+          <div className="flex items-baseline justify-between gap-2 px-0.5 text-xs">
+            <span
+              className="font-semibold"
+              style={{ color: "var(--ink-secondary)" }}
             >
+              Дополнительные предложения для замены или расширения
+            </span>
+            <span className="tabular-nums" style={{ color: "var(--ink-muted)" }}>
               {alternativeRows.length}
-            </Badge>
+            </span>
           </div>
 
-          <div className="space-y-2">
+          <div
+            className="ex-sheet divide-y"
+            style={{ borderColor: "var(--border-hairline)" }}
+          >
             {alternativeRows.map((row) => (
               <EventBuilderRow
                 key={row.item.event_id}
@@ -217,206 +216,188 @@ function EventBuilderRow({
   const [isEditingRationale, setIsEditingRationale] = React.useState(false);
   const [isWarningsExpanded, setIsWarningsExpanded] = React.useState(false);
   const { item, isIncluded, selectedTariff, rationale, isAlternative } = row;
+
   const humanizedWarnings = React.useMemo(
     () => humanizeMissingDataWarnings(item.missing_data_warnings),
     [item.missing_data_warnings]
   );
-  const cal = formatCalendarBadge(item.start_date, item.end_date);
+
+  const dateLine = formatEventDateUnified(item.start_date, item.end_date);
+  const { durationText } = formatEventCountdown(item.start_date, item.end_date);
   const formatName = FORMAT_LABELS[item.event_format] || item.event_format;
   const locationLabel = item.is_online ? "Онлайн" : item.city || "Россия";
   const isFreeTariff = selectedTariff.price === 0;
 
   return (
     <div
-      className={cn(
-        "rounded-[8px] border p-3.5 transition-all duration-200 ease-in-out hover:border-[#3A4553]",
-        isAlternative
-          ? isIncluded
-            ? "border-[#7C5A20] bg-[#1A1E24] shadow-[0_0_12px_rgba(229,195,120,0.08)] text-white opacity-100"
-            : "border-[#1D232A] bg-[#101317] text-[#9CA3AF] opacity-85 hover:opacity-100 hover:border-[#3A4553]"
-          : isIncluded
-            ? "border-[#262C35] bg-[#1A1E24] shadow-sm text-white"
-            : "border-[#21262F] bg-[#14181D]/60 opacity-60 text-[#8E95A0]"
-      )}
+      className="p-4 flex flex-col gap-4 lg:flex-row lg:items-stretch transition-opacity duration-150"
+      style={{
+        borderColor: "var(--border-hairline)",
+        opacity: isIncluded ? 1 : 0.56,
+      }}
     >
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-        {/* Левая колонка: Чекбокс + Календарный лист + Название и Аргументы выбора */}
-        <div className="flex items-start gap-3 min-w-0 flex-1">
-          <button
-            type="button"
-            onClick={onToggleIncluded}
-            title={
-              isIncluded
-                ? "Включено в подборку клиента"
-                : "Включить мероприятие в подборку"
-            }
-            className={cn(
-              "flex h-4 w-4 shrink-0 self-center items-center justify-center rounded-[3px] border transition-colors cursor-pointer",
-              isIncluded
-                ? "border-[#E5C378] bg-[#E5C378] text-[#1A1405]"
-                : "border-[#262D35] bg-[#12161A] hover:border-[#E5C378]"
-            )}
-          >
-            {isIncluded && <Check className="h-3 w-3 stroke-[3]" />}
-          </button>
+      {/* Левая часть: центрированный чекбокс + центрированная колонка дат + тело */}
+      <div className="flex flex-1 items-stretch gap-3.5 min-w-0">
+        <button
+          type="button"
+          onClick={onToggleIncluded}
+          aria-pressed={isIncluded}
+          title={
+            isIncluded
+              ? "Включено в подборку клиента"
+              : "Включить мероприятие в подборку"
+          }
+          className="ex-focus-ring self-center flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border transition-colors cursor-pointer"
+          style={
+            isIncluded
+              ? {
+                  backgroundColor: "var(--cta-bg)",
+                  color: "var(--cta-fg)",
+                  borderColor: "var(--cta-bg)",
+                }
+              : {
+                  backgroundColor: "var(--bg-surface)",
+                  borderColor: "var(--border-strong)",
+                }
+          }
+        >
+          {isIncluded && <Check className="h-3 w-3 stroke-[3]" />}
+        </button>
 
-          {/* Календарный лист даты */}
+        {/* Вертикально центрированная колонка дат с деликатной линией на всю высоту */}
+        <div
+          className="flex w-[104px] shrink-0 flex-col justify-center border-r pr-3.5 tabular-nums"
+          style={{ borderColor: "var(--border-hairline)" }}
+        >
           <div
-            className={cn(
-              "flex min-h-[64px] min-w-[62px] shrink-0 self-center flex-col items-center justify-center rounded-[6px] border border-[#7C5A20]/50 bg-[#161B21] px-2 py-2 tabular-nums shadow-inner transition-colors",
-              isIncluded ? "text-white" : "text-[#8E95A0]"
-            )}
+            className="text-xs font-semibold leading-snug"
+            style={{ color: "var(--ink-primary)" }}
           >
-            <span className="text-sm font-bold leading-none">
-              {cal.dayText}
-            </span>
-            <span className="mt-1 text-[11px] font-semibold uppercase tracking-wider opacity-85 leading-none">
-              {cal.monthText}
-            </span>
-            <span className="mt-1 text-[11px] opacity-75 leading-none">
-              {cal.durationText}
-            </span>
+            {dateLine}
           </div>
+          <div
+            className="mt-0.5 text-xs"
+            style={{ color: "var(--ink-muted)" }}
+          >
+            {durationText}
+          </div>
+        </div>
 
-          {/* Основная информация о площадке */}
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#8E95A0]">
-              <span className="font-semibold text-[#D1D5DB]">{formatName}</span>
-              <span>·</span>
-              <span className="inline-flex items-center gap-1 font-medium text-[#D1D5DB]">
-                {item.is_online ? (
-                  <Globe className="h-3 w-3 text-[#529E85]" strokeWidth={1.5} />
-                ) : (
-                  <MapPin
-                    className="h-3 w-3 text-[#8E95A0]"
-                    strokeWidth={1.5}
-                  />
-                )}
-                {locationLabel}
+        {/* Основная информация */}
+        <div className="flex min-w-0 flex-1 flex-col justify-center">
+          <div
+            className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs"
+            style={{ color: "var(--ink-muted)" }}
+          >
+            <span>
+              {formatName} · {locationLabel}
+              {item.venue ? ` · ${item.venue}` : ""}
+            </span>
+            {isFreeTariff && (
+              <span
+                className="inline-flex items-center gap-1 font-medium"
+                style={{ color: "var(--dot-success)" }}
+              >
+                <StatusDot tone="success" size="sm" />
+                <span>Бесплатно</span>
               </span>
-              {item.venue && (
-                <>
-                  <span>·</span>
-                  <span className="inline-flex items-center gap-1 truncate max-w-[240px]">
-                    <Building
-                      className="h-3 w-3 shrink-0 opacity-70"
-                      strokeWidth={1.5}
-                    />
-                    {item.venue}
-                  </span>
-                </>
-              )}
-              {isFreeTariff && (
-                <Badge
-                  variant="ebEmerald"
-                  asSlanted={false}
-                  className="ml-1 text-[11px]"
-                >
-                  Бесплатно
-                </Badge>
-              )}
-              {item.data_status === "needs_enrichment" && (
-                <Badge
-                  variant="ebAmber"
-                  asSlanted={false}
-                  className="ml-1 text-[11px]"
-                  title={
-                    humanizedWarnings.join(" • ") ||
-                    "Карточка требует обогащения данных"
-                  }
-                >
-                  Требует обогащения
-                </Badge>
-              )}
-            </div>
-
-            <div className="mt-1 flex items-start justify-between gap-2">
-              <h3
-                onClick={onOpenDetails}
-                className={cn(
-                  "font-serif text-[15px] font-semibold leading-snug text-white transition-colors",
-                  onOpenDetails && "cursor-pointer hover:text-[#E5C378]"
-                )}
+            )}
+            {item.data_status === "needs_enrichment" && (
+              <span
+                className="inline-flex items-center gap-1 font-medium"
+                style={{ color: "var(--dot-warning)" }}
                 title={
-                  onOpenDetails
-                    ? "Нажмите, чтобы открыть карточку мероприятия и все тарифы"
-                    : undefined
+                  humanizedWarnings.join(" • ") ||
+                  "В карточке не хватает части данных"
                 }
               >
-                {item.canonical_title}
-              </h3>
-
-              {onOpenDetails && (
-                <button
-                  type="button"
-                  onClick={onOpenDetails}
-                  className="inline-flex shrink-0 items-center gap-0.5 text-[11px] font-serif italic text-[#8E95A0] transition-colors hover:text-[#E5C378] cursor-pointer"
-                >
-                  <span>О площадке</span>
-                  <ChevronRight className="h-3 w-3" strokeWidth={2} />
-                </button>
-              )}
-            </div>
-
-            {item.themes.length > 0 && (
-              <p className="mt-0.5 text-[11px] text-[#8E95A0]">
-                Темы: {item.themes.join(" · ")}
-              </p>
+                <StatusDot tone="warning" size="sm" />
+                <span>Нужны данные</span>
+              </span>
             )}
+          </div>
 
-            {humanizedWarnings.length > 0 && (
-              <div className="mt-1.5">
-                <button
-                  type="button"
-                  onClick={() => setIsWarningsExpanded((p) => !p)}
-                  title={`Уточнить данные:\n${humanizedWarnings.map((w) => `• ${w}`).join("\n")}`}
-                  className="inline-flex max-w-full items-center gap-1.5 rounded-[4px] border border-[#7C4A19]/70 bg-[#22160C]/80 px-2 py-0.5 text-[11px] text-[#E59837] hover:border-[#E59837]/80 transition-colors cursor-pointer"
+          <div className="mt-1">
+            <button
+              type="button"
+              onClick={onOpenDetails}
+              disabled={!onOpenDetails}
+              title={
+                onOpenDetails ? "Открыть карточку мероприятия" : undefined
+              }
+              className={cn(
+                "group/title inline-flex items-baseline gap-1.5 text-left text-sm font-semibold leading-snug transition-colors duration-150",
+                onOpenDetails &&
+                  "hover:text-[var(--accent)] hover:underline underline-offset-2 cursor-pointer"
+              )}
+              style={{ color: "var(--ink-primary)" }}
+            >
+              <span>{item.canonical_title}</span>
+              {onOpenDetails && (
+                <span
+                  aria-hidden="true"
+                  className="text-xs opacity-0 transition-opacity duration-150 group-hover/title:opacity-100"
+                  style={{ color: "var(--accent)" }}
                 >
-                  <AlertTriangle
-                    className="h-3 w-3 shrink-0"
-                    strokeWidth={1.75}
-                  />
-                  <span className="font-medium shrink-0">
-                    Уточнить данные ({humanizedWarnings.length})
-                  </span>
-                  <span className="truncate text-[#FDE68A]/80">
-                    · {humanizedWarnings[0]}
-                  </span>
-                  <ChevronDown
-                    className={cn(
-                      "h-3 w-3 shrink-0 transition-transform duration-150",
-                      isWarningsExpanded && "rotate-180"
-                    )}
-                    strokeWidth={2}
-                  />
-                </button>
-                {isWarningsExpanded && (
-                  <ul className="mt-1.5 list-disc space-y-0.5 rounded-[4px] border border-[#7C4A19]/50 bg-[#1B120A]/90 py-1.5 pl-6 pr-2.5 text-[11px] text-[#FDE68A]/90">
+                  →
+                </span>
+              )}
+            </button>
+          </div>
+
+          {item.themes.length > 0 && (
+            <p
+              className="mt-0.5 truncate text-xs"
+              style={{ color: "var(--ink-muted)" }}
+            >
+              {item.themes.join(" · ")}
+            </p>
+          )}
+
+          {humanizedWarnings.length > 0 && (
+            <div className="mt-1.5">
+              <button
+                type="button"
+                onClick={() => setIsWarningsExpanded((p) => !p)}
+                className="inline-flex max-w-full items-center gap-1.5 text-xs font-medium cursor-pointer hover:underline"
+                style={{ color: "var(--dot-warning)" }}
+              >
+                <StatusDot tone="warning" size="sm" />
+                <span className="shrink-0">
+                  Замечания ({humanizedWarnings.length})
+                </span>
+                <span
+                  className="truncate font-normal"
+                  style={{ color: "var(--ink-muted)" }}
+                >
+                  · {humanizedWarnings[0]}
+                </span>
+                <ChevronDown
+                  className={cn(
+                    "h-3 w-3 shrink-0 transition-transform duration-150",
+                    isWarningsExpanded && "rotate-180"
+                  )}
+                />
+              </button>
+              <div className="ex-acc" data-open={isWarningsExpanded}>
+                <div className="ex-acc-inner">
+                  <ul
+                    className="mt-1.5 list-disc space-y-0.5 pl-5 text-xs"
+                    style={{ color: "var(--ink-secondary)" }}
+                  >
                     {humanizedWarnings.map((w) => (
                       <li key={w}>{w}</li>
                     ))}
                   </ul>
-                )}
+                </div>
               </div>
-            )}
+            </div>
+          )}
 
-            {/* Блок «Аргументы выбора и целевая аудитория» с редактированием по клику */}
-            <div className="mt-2 rounded-[6px] border-l-2 border-[#E5C378] bg-[#161B21] pl-2.5 pr-2 py-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#8E95A0]">
-                  Аргументы выбора площадки и ЦА
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setIsEditingRationale((p) => !p)}
-                  className="inline-flex items-center gap-1 text-[11px] text-[#8E95A0] hover:text-[#E5C378]"
-                >
-                  <Edit3 className="h-3 w-3" strokeWidth={1.5} />
-                  <span>{isEditingRationale ? "Готово" : "Изменить"}</span>
-                </button>
-              </div>
-
-              {isEditingRationale ? (
+          {/* Аргументы выбора площадки (инлайн-редактирование по клику) */}
+          <div className="mt-2">
+            {isEditingRationale ? (
+              <div className="space-y-1.5">
                 <textarea
                   id={`bundle-rationale-${item.event_id}`}
                   name={`rationale_${item.event_id}`}
@@ -424,107 +405,125 @@ function EventBuilderRow({
                   rows={2}
                   value={rationale}
                   onChange={(e) => onUpdateRationale(e.target.value)}
-                  className="mt-1 w-full rounded border border-[#262D35] bg-[#12161A] p-1.5 text-xs text-white [color-scheme:dark] outline-none focus:outline-none focus-visible:outline-none active:outline-none focus:border-[#E5C378] focus:shadow-[0_0_0_1px_rgba(229,195,120,0.25)] transition-colors duration-150"
+                  className="ex-input w-full p-2 text-xs leading-relaxed"
                 />
-              ) : (
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingRationale(false)}
+                    className="ex-control px-2.5 py-0.5 text-xs font-medium cursor-pointer"
+                  >
+                    Готово
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="group/rat flex items-start justify-between gap-2">
                 <p
                   onClick={() => setIsEditingRationale(true)}
-                  className="mt-0.5 cursor-pointer text-xs leading-relaxed text-[#D1D5DB] hover:text-white"
+                  className="cursor-pointer text-xs leading-relaxed"
+                  style={{ color: "var(--ink-secondary)" }}
                   title="Нажмите, чтобы отредактировать аргументацию для клиента"
                 >
                   {rationale}
                 </p>
-              )}
-            </div>
+                <button
+                  type="button"
+                  onClick={() => setIsEditingRationale(true)}
+                  aria-label="Редактировать аргументацию"
+                  title="Редактировать аргументацию"
+                  className="ex-btn-ghost shrink-0 p-1 opacity-0 group-hover/rat:opacity-100 focus:opacity-100 transition-opacity cursor-pointer"
+                >
+                  <Edit3 className="h-3 w-3" strokeWidth={1.75} />
+                </button>
+              </div>
+            )}
           </div>
         </div>
+      </div>
 
-        {/* Правая колонка: Выбор тарифа и стоимость */}
-        <div className="flex shrink-0 flex-col justify-between gap-1.5 border-t border-[#262D35] pt-2.5 lg:w-[255px] lg:border-l lg:border-t-0 lg:pl-3.5 lg:pt-0">
-          <div>
-            <div className="flex items-center justify-between text-[11px]">
-              <span className="font-medium text-[#8E95A0]">Тариф участия:</span>
-              <Badge
-                variant={
-                  selectedTariff.participation_role === "speaker"
-                    ? "ebGold"
-                    : selectedTariff.participation_role === "sponsor"
-                      ? "ebRose"
-                      : "ebBlue"
-                }
-              >
-                {ROLE_BADGE_LABELS[selectedTariff.participation_role]}
-              </Badge>
-            </div>
-
-            <CustomSelect
-              value={selectedTariff.tariff_id}
-              onChange={(newId) => onChangeTariff(Number(newId))}
-              options={item.available_tariffs.map((t) => ({
-                value: t.tariff_id,
-                label: `${t.tariff_name} — ${formatRub(t.price)}`,
-              }))}
-              className="mt-1.5 w-full"
-              buttonClassName="w-full h-8"
-            />
-          </div>
-
-          <div className="mt-1.5 flex flex-col gap-1 tabular-nums">
-            <div className="flex items-baseline gap-2">
-              <span
-                className={cn(
-                  "text-sm font-bold",
-                  isFreeTariff ? "text-[#34D399]" : "text-white"
-                )}
-              >
-                {formatRub(selectedTariff.price)}
-              </span>
-            </div>
-
-            <span className="text-[11px] text-[#8E95A0]">
-              {isFreeTariff
-                ? "Бесплатное участие"
-                : selectedTariff.is_vat_included
-                  ? "Итого с НДС"
-                  : "Базовый тариф"}
-            </span>
-          </div>
-
-          {selectedTariff.included_benefits && (
-            <p
-              className="truncate text-[11px] text-[#8E95A0]"
-              title={selectedTariff.included_benefits}
-            >
-              {selectedTariff.included_benefits}
-            </p>
-          )}
-
-          {isAlternative && (
-            <button
-              type="button"
-              onClick={onToggleIncluded}
-              aria-pressed={isIncluded}
-              className={cn(
-                "mt-1 inline-flex w-full items-center justify-center gap-1.5 rounded-[6px] border px-2.5 py-1.5 text-xs font-medium transition-all cursor-pointer select-none",
-                isIncluded
-                  ? "border-[#34D399]/70 bg-[#0E241E] text-[#34D399] hover:border-[#34D399] hover:bg-[#133129]"
-                  : "border-[#7C5A20]/80 bg-[#1E190E] text-[#E5C378] hover:border-[#E5C378] hover:bg-[#261E0F] hover:text-white"
-              )}
-            >
-              {isIncluded ? (
-                <>
-                  <Check className="h-3.5 w-3.5 shrink-0 stroke-[2.5]" />
-                  <span>Включено в КП</span>
-                </>
-              ) : (
-                <>
-                  <Plus className="h-3.5 w-3.5 shrink-0 stroke-[2.25]" />
-                  <span>Включить в КП</span>
-                </>
-              )}
-            </button>
-          )}
+      {/* Правая колонка: тариф участия (без рамки на роли и с чистым стеклянным CustomSelect) */}
+      <div
+        className="flex shrink-0 flex-col justify-center gap-2 border-t pt-3 lg:w-64 lg:border-l lg:border-t-0 lg:pl-4 lg:pt-0"
+        style={{ borderColor: "var(--border-hairline)" }}
+      >
+        <div className="flex items-baseline justify-between gap-2 text-xs">
+          <span style={{ color: "var(--ink-muted)" }}>Тариф участия</span>
+          <span
+            className="font-medium"
+            style={{ color: "var(--ink-primary)" }}
+          >
+            {ROLE_BADGE_LABELS[selectedTariff.participation_role]}
+          </span>
         </div>
+
+        <CustomSelect
+          value={selectedTariff.tariff_id}
+          onChange={(newId) => onChangeTariff(Number(newId))}
+          align="right"
+          options={item.available_tariffs.map((t) => ({
+            value: t.tariff_id,
+            label: t.tariff_name,
+            subLabel: formatRub(t.price),
+          }))}
+          className="w-full"
+          buttonClassName="h-8 w-full"
+          menuClassName="min-w-[270px]"
+        />
+
+        <div className="flex items-baseline justify-between gap-2 tabular-nums">
+          <span
+            className="text-sm font-bold"
+            style={{
+              color: isFreeTariff
+                ? "var(--dot-success)"
+                : "var(--ink-primary)",
+            }}
+          >
+            {formatRub(selectedTariff.price)}
+          </span>
+          <span className="text-xs" style={{ color: "var(--ink-muted)" }}>
+            {isFreeTariff
+              ? "Без взноса"
+              : selectedTariff.is_vat_included
+                ? "с НДС"
+                : "Базовый тариф"}
+          </span>
+        </div>
+
+        {selectedTariff.included_benefits && (
+          <p
+            className="truncate text-xs"
+            style={{ color: "var(--ink-muted)" }}
+            title={selectedTariff.included_benefits}
+          >
+            {selectedTariff.included_benefits}
+          </p>
+        )}
+
+        {isAlternative && (
+          <button
+            type="button"
+            onClick={onToggleIncluded}
+            aria-pressed={isIncluded}
+            className={cn(
+              "ex-focus-ring mt-0.5 inline-flex h-8 w-full items-center justify-center gap-1.5 text-xs font-medium cursor-pointer",
+              isIncluded ? "ex-control" : "ex-action-soft"
+            )}
+          >
+            {isIncluded ? (
+              <>
+                <StatusDot tone="success" size="sm" />
+                <span>Включено в КП</span>
+              </>
+            ) : (
+              <>
+                <Plus className="h-3.5 w-3.5" strokeWidth={2} />
+                <span>Включить в КП</span>
+              </>
+            )}
+          </button>
+        )}
       </div>
     </div>
   );

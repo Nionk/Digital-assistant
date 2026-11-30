@@ -29,6 +29,7 @@ from app.services import monitoring_job as monitoring_job_module
 from app.services import scraper as scraper_pkg
 from app.services.scraper import (
     CUSTOMER_SOURCES_REGISTRY,
+    CandidateTriageDecision,
     CaptchaBlockedError,
     CustomerSourceConfig,
     DiscoveredCandidate,
@@ -332,6 +333,8 @@ class TestPhase4Block0Fixes(unittest.IsolatedAsyncioTestCase):
         closed = False
 
         class _ChunkedUploadFile:
+            filename = "oversized.pdf"
+
             def __init__(self) -> None:
                 self._chunks = [
                     b"%PDF-1.4 " + b"A" * 300,
@@ -364,6 +367,7 @@ class TestPhase4Block0Fixes(unittest.IsolatedAsyncioTestCase):
                 file=fake_file,  # type: ignore[arg-type]
                 raw_text=None,
                 source_url=None,
+                event_id=None,
             )
         self.assertEqual(getattr(ctx.exception, "status_code", None), 413)
         self.assertTrue(closed)
@@ -496,7 +500,9 @@ class TestPhase4RunnerAndRecovery(unittest.IsolatedAsyncioTestCase):
 
         mock_session.execute = AsyncMock(side_effect=_exec)
 
+        allow_triage = CandidateTriageDecision(is_b2b_target=True, is_russia_or_online=True, reason="ok")
         with (
+            patch.object(scraper_pkg, "triage_discovery_candidate", new=AsyncMock(return_value=allow_triage)),
             patch.object(scraper_pkg, "collect_event_dossiers", new=AsyncMock(side_effect=_fake_collect)),
             patch("app.services.scraper.ingestion._extract_structured_event_via_llm", new=AsyncMock(side_effect=_fake_llm)),
             patch.object(scraper_pkg, "get_embedding", new=AsyncMock(return_value=[0.1] * 1024)),
@@ -626,7 +632,7 @@ class TestPhase4RunnerAndRecovery(unittest.IsolatedAsyncioTestCase):
 
         # При ошибке скрейпера статус -> failed и флаг сбрасывается
         async with factory() as s:
-            err_row = await start_scraper_run_record(s, target_source_key="archdialog", triggered_by="manual")
+            err_row = await start_scraper_run_record(s, target_source_key="custom_manual", triggered_by="manual")
         with (
             patch.object(runner_module, "async_session_maker", new=factory),
             patch.object(
@@ -635,7 +641,7 @@ class TestPhase4RunnerAndRecovery(unittest.IsolatedAsyncioTestCase):
                 new=AsyncMock(side_effect=ValueError("Источник работает только в режиме ручного Умного импорта.")),
             ),
         ):
-            failed_summary = await run_persisted_scraper_job(err_row.id, "archdialog", dry_run=False)
+            failed_summary = await run_persisted_scraper_job(err_row.id, "custom_manual", dry_run=False)
         self.assertIsNone(failed_summary)
         self.assertFalse(manager_module._is_scraper_running)
         self.assertEqual(store.runs[err_row.id].status, "failed")
@@ -805,15 +811,16 @@ class TestPhase4ScraperSourcesAndRunsAPI(unittest.TestCase):
                 self.assertEqual(res.status_code, 401, msg=f"{method} {path}")
 
     def test_sources_crud_ssrf_regex_conflict_and_builtin_protection(self) -> None:
-        # 1. GET /sources возвращает 9 builtin источников
+        # 1. GET /sources возвращает 5 builtin источников заказчика v2
         res_list = self.client.get("/api/manager/scraper/sources")
         self.assertEqual(res_list.status_code, 200)
         items = res_list.json()
-        self.assertEqual(len(items), 9)
+        self.assertEqual(len(items), 5)
         self.assertTrue(all(item["is_builtin"] is True for item in items))
-        archdialog = next(item for item in items if item["source_key"] == "archdialog")
-        self.assertEqual(archdialog["adapter_type"], "manual_only")
-        self.assertFalse(archdialog["is_enabled"])
+        self.assertEqual(
+            {item["source_key"] for item in items},
+            {"expomap_construction", "architime", "archi_ru", "helpinver", "votkuda"},
+        )
 
         # 2. SSRF защита на POST (http://127.0.0.1/...) -> 400
         res_ssrf = self.client.post(
@@ -895,12 +902,25 @@ class TestPhase4ScraperSourcesAndRunsAPI(unittest.TestCase):
         self.assertFalse(res_patch.json()["is_enabled"])
         self.assertEqual(res_patch.json()["max_urls_per_run"], 15)
 
-        # Нельзя включить авто-скан для manual_only archdialog
-        res_arch = self.client.patch(
-            "/api/manager/scraper/sources/archdialog",
+        # Нельзя включить авто-скан для manual_only источника
+        with patch("app.services.scraper.fetcher.socket.getaddrinfo", return_value=_PUBLIC_ADDRINFO):
+            res_manual_create = self.client.post(
+                "/api/manager/scraper/sources",
+                json={
+                    "source_key": "custom_manual_portal",
+                    "display_name": "Ручной портал",
+                    "catalog_urls": ["https://manual-portal.example.ru/events/"],
+                    "adapter_type": "manual_only",
+                },
+            )
+        self.assertEqual(res_manual_create.status_code, 201)
+        self.assertFalse(res_manual_create.json()["is_enabled"])
+
+        res_manual_enable = self.client.patch(
+            "/api/manager/scraper/sources/custom_manual_portal",
             json={"is_enabled": True},
         )
-        self.assertEqual(res_arch.status_code, 400)
+        self.assertEqual(res_manual_enable.status_code, 400)
 
         # 404 на несуществующий ключ
         res_404 = self.client.patch(
@@ -1003,11 +1023,23 @@ class TestPhase4ScraperSourcesAndRunsAPI(unittest.TestCase):
         self.assertEqual(res_runs_empty.json(), {"items": []})
 
         # 1. manual_only -> 400
-        res_manual = self.client.post("/api/manager/scraper/run", json={"source_key": "archdialog"})
+        self.store.seed_builtin_sources()
+        now = datetime.datetime.now(datetime.UTC)
+        self.store.sources["custom_manual_only"] = ScraperSource(
+            id=99,
+            source_key="custom_manual_only",
+            display_name="Ручной источник",
+            catalog_urls=["https://manual.example.ru/events/"],
+            adapter_type="manual_only",
+            is_enabled=False,
+            is_builtin=False,
+            created_at=now,
+            updated_at=now,
+        )
+        res_manual = self.client.post("/api/manager/scraper/run", json={"source_key": "custom_manual_only"})
         self.assertEqual(res_manual.status_code, 400)
 
         # 2. disabled источник -> 400
-        self.store.seed_builtin_sources()
         self.store.sources["votkuda"].is_enabled = False
         res_disabled = self.client.post("/api/manager/scraper/run", json={"source_key": "votkuda"})
         self.assertEqual(res_disabled.status_code, 400)
@@ -1171,7 +1203,7 @@ class TestPhase4PostgresIntegration(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(res_list.status_code, 200, res_list.text)
         builtin_items = [item for item in res_list.json() if item["is_builtin"]]
-        self.assertGreaterEqual(len(builtin_items), 9)
+        self.assertGreaterEqual(len(builtin_items), 5)
 
         with patch("app.services.scraper.fetcher.socket.getaddrinfo", return_value=_PUBLIC_ADDRINFO):
             res_create = await self.client.post(
@@ -1395,7 +1427,6 @@ class TestRagAndDossierCompletenessFixes(unittest.IsolatedAsyncioTestCase):
 
     def test_compact_pdf_preserves_all_pages_when_enabled(self) -> None:
         import pymupdf as fitz
-
         from app.services.scraper.pdf_reader import extract_relevant_pdf_text_sync
 
         doc = fitz.open()
@@ -1535,7 +1566,7 @@ class TestRagAndDossierCompletenessFixes(unittest.IsolatedAsyncioTestCase):
             return RAGResponse(
                 is_answer_found=True,
                 answer_text="Стоимость по тарифу «Экспонент» предоставляется по запросу.",
-                source_quote="Базовая стоимость: По запросу",
+                source_quote="Стоимость: По запросу",
             )
 
         mock_rag_client = MagicMock()

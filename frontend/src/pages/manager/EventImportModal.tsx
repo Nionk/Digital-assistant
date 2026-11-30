@@ -1,6 +1,4 @@
 import * as React from "react";
-import { createPortal } from "react-dom";
-import { AnimatePresence, motion } from "framer-motion";
 import {
   X,
   Upload,
@@ -23,8 +21,9 @@ import {
   useUploadEventPdfMutation,
 } from "@/api/queries";
 import type { EventCreateManualIn, EventUploadOut } from "@/api/types";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { AiProgressBar } from "@/components/ui/ai-shimmer-bar";
+import { ModalDialog } from "@/components/ui/modal-dialog";
+import { StatusDot } from "@/components/ui/status-dot";
 import { pluralizeRu } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 import { EventFieldsEditorForm } from "./EventFieldsEditorForm";
@@ -71,8 +70,8 @@ const TEXT_TEMPLATES: TextTemplate[] = [
 
 const PIPELINE_STEPS = [
   { id: 1, label: "Подготовка и чтение материалов" },
-  { id: 2, label: "Извлечение структуры и тарифов через ИИ" },
-  { id: 3, label: "Сохранение досье и проверка полноты карточки" },
+  { id: 2, label: "Извлечение структуры и тарифов" },
+  { id: 3, label: "Сохранение карточки мероприятия" },
 ];
 
 function isValidHttpUrl(raw: string): boolean {
@@ -109,7 +108,6 @@ export function EventImportModal({
   const uploadMutation = useUploadEventPdfMutation();
   const createManualMutation = useCreateEventManualMutation();
 
-  const [mounted, setMounted] = React.useState(false);
   const [activeTab, setActiveTab] = React.useState<SourceTab>("pdf");
   const [selectedFile, setSelectedFile] = React.useState<File | null>(null);
   const [sourceUrl, setSourceUrl] = React.useState("");
@@ -126,10 +124,6 @@ export function EventImportModal({
 
   const isBusy = uploadMutation.isPending || createManualMutation.isPending;
   const allowManualTab = targetEventId == null;
-
-  React.useEffect(() => {
-    setMounted(true);
-  }, []);
 
   React.useEffect(() => {
     if (!isOpen) return;
@@ -161,19 +155,6 @@ export function EventImportModal({
     }, 1000);
     return () => window.clearInterval(timer);
   }, [uploadMutation.isPending]);
-
-  React.useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !isBusy) {
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, onClose, isBusy]);
-
-  if (!mounted || typeof document === "undefined") return null;
 
   const trimmedUrl = sourceUrl.trim();
   const trimmedText = rawText.trim();
@@ -297,25 +278,25 @@ export function EventImportModal({
     {
       id: "pdf",
       label: "PDF-документ",
-      icon: <FileText className="h-3.5 w-3.5" />,
+      icon: <FileText className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />,
       isFilled: hasPdf,
     },
     {
       id: "url",
-      label: "По ссылке (URL)",
-      icon: <Link2 className="h-3.5 w-3.5" />,
+      label: "По ссылке",
+      icon: <Link2 className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />,
       isFilled: isUrlValid,
     },
     {
       id: "text",
       label: "Из текста",
-      icon: <AlignLeft className="h-3.5 w-3.5" />,
+      icon: <AlignLeft className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />,
       isFilled: hasText,
     },
     {
       id: "all",
       label: "Всё вместе",
-      icon: <Layers className="h-3.5 w-3.5" />,
+      icon: <Layers className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />,
       isFilled: filledSourcesCount > 0,
       badgeText: filledSourcesCount > 0 ? `${filledSourcesCount}/3` : undefined,
     },
@@ -323,8 +304,8 @@ export function EventImportModal({
       ? [
           {
             id: "manual" as const,
-            label: "Вручную (по полям)",
-            icon: <PenLine className="h-3.5 w-3.5" />,
+            label: "Вручную",
+            icon: <PenLine className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />,
             isFilled: false,
           },
         ]
@@ -336,42 +317,67 @@ export function EventImportModal({
       <div className="mb-1.5 flex items-center justify-between gap-2">
         <label
           htmlFor="event-import-file"
-          className="block text-[11px] font-semibold uppercase tracking-wider text-[#8E95A0]"
+          className="block text-xs font-medium"
+          style={{ color: "var(--ink-secondary)" }}
         >
-          PDF-брошюра / регламент
+          PDF-брошюра или регламент
         </label>
         {selectedFile && (
-          <span className="text-[11px] text-[#34D399] font-medium">
-            ✓ Прикреплён
+          <span
+            className="inline-flex items-center gap-1.5 text-xs font-medium"
+            style={{ color: "var(--dot-success)" }}
+          >
+            <StatusDot tone="success" size="sm" />
+            <span>Прикреплён</span>
           </span>
         )}
       </div>
 
       {selectedFile ? (
-        <div className="rounded-[8px] border border-[#7C5A20] bg-[#1E190E] p-3 text-xs">
+        <div
+          className="rounded-[8px] border p-3.5 text-xs"
+          style={{
+            borderColor: "var(--accent)",
+            backgroundColor: "var(--accent-soft)",
+          }}
+        >
           <div className="flex items-start justify-between gap-2.5">
             <div className="flex items-start gap-2.5 min-w-0">
-              <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] border border-[#7C5A20]/60 bg-[#12161A]">
-                <FileText className="h-4 w-4 text-[#E5C378]" />
+              <div
+                className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-[6px] border"
+                style={{
+                  borderColor: "var(--border-control)",
+                  backgroundColor: "var(--bg-surface)",
+                  color: "var(--accent)",
+                }}
+              >
+                <FileText className="h-4 w-4" strokeWidth={1.75} />
               </div>
               <div className="min-w-0">
-                <p className="truncate font-medium text-white">
+                <p
+                  className="truncate font-semibold"
+                  style={{ color: "var(--ink-primary)" }}
+                >
                   {selectedFile.name}
                 </p>
-                <p className="mt-0.5 text-[11px] text-[#8E95A0] tabular-nums">
+                <p
+                  className="mt-0.5 text-xs tabular-nums"
+                  style={{ color: "var(--ink-muted)" }}
+                >
                   PDF-документ · {formatFileSize(selectedFile.size)}
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-1 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 disabled={isBusy}
                 onClick={() => fileInputRef.current?.click()}
-                className="inline-flex items-center gap-1 rounded-[5px] border border-[#7C5A20]/50 bg-[#12161A] px-2 py-1 text-[11px] text-[#E5C378] hover:border-[#E5C378] hover:text-white transition-colors disabled:opacity-50"
+                className="ex-control ex-focus-ring inline-flex h-7 items-center gap-1 px-2.5 text-xs font-medium cursor-pointer disabled:opacity-45"
+                style={{ color: "var(--ink-primary)" }}
                 title="Заменить PDF-файл"
               >
-                <RefreshCw className="h-3 w-3" />
+                <RefreshCw className="h-3 w-3" strokeWidth={1.75} />
                 <span>Заменить</span>
               </button>
               <button
@@ -379,16 +385,19 @@ export function EventImportModal({
                 disabled={isBusy}
                 onClick={() => setSelectedFile(null)}
                 aria-label="Убрать PDF-файл"
-                className="rounded-[5px] border border-[#262D35] bg-[#12161A] p-1.5 text-[#8E95A0] hover:border-[#EF4444]/50 hover:text-[#EF4444] transition-colors disabled:opacity-50"
+                className="ex-control ex-focus-ring flex h-7 w-7 items-center justify-center hover:text-[var(--dot-danger)] cursor-pointer disabled:opacity-45"
+                style={{ color: "var(--ink-muted)" }}
                 title="Убрать файл"
               >
-                <Trash2 className="h-3.5 w-3.5" />
+                <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
               </button>
             </div>
           </div>
         </div>
       ) : (
         <div
+          role="button"
+          tabIndex={0}
           onDragOver={(e) => {
             e.preventDefault();
             if (!isBusy) setIsDragging(true);
@@ -400,24 +409,47 @@ export function EventImportModal({
               fileInputRef.current?.click();
             }
           }}
+          onKeyDown={(e) => {
+            if ((e.key === "Enter" || e.key === " ") && !isBusy) {
+              e.preventDefault();
+              fileInputRef.current?.click();
+            }
+          }}
           className={cn(
-            "flex cursor-pointer flex-col items-center justify-center rounded-[8px] border border-dashed px-4 text-center transition-colors",
-            compact ? "py-4" : "py-8",
-            isDragging
-              ? "border-[#E5C378] bg-[#1E190E]"
-              : "border-[#38414F] bg-[#12161A] hover:border-[#E5C378] hover:bg-[#161B21]"
+            "ex-focus-ring flex cursor-pointer flex-col items-center justify-center rounded-[8px] border border-dashed px-4 text-center transition-colors duration-150",
+            compact ? "py-5" : "py-9"
           )}
+          style={{
+            borderColor: isDragging
+              ? "var(--accent)"
+              : "var(--border-control)",
+            backgroundColor: isDragging
+              ? "var(--accent-soft)"
+              : "var(--bg-surface)",
+          }}
         >
-          <div className="flex h-10 w-10 items-center justify-center rounded-full border border-[#7C5A20]/50 bg-[#1E190E]">
-            <Upload className="h-5 w-5 text-[#E5C378]" strokeWidth={1.75} />
+          <div
+            className="flex h-10 w-10 items-center justify-center rounded-full"
+            style={{
+              backgroundColor: "var(--accent-soft)",
+              color: "var(--accent)",
+            }}
+          >
+            <Upload className="h-5 w-5" strokeWidth={1.75} />
           </div>
-          <p className="mt-2.5 text-xs font-medium text-[#D1D5DB]">
+          <p
+            className="mt-2.5 text-xs font-medium"
+            style={{ color: "var(--ink-primary)" }}
+          >
             Перетащите PDF сюда или{" "}
-            <span className="text-[#E5C378] underline underline-offset-2">
+            <span
+              className="underline underline-offset-2"
+              style={{ color: "var(--accent)" }}
+            >
               выберите файл
             </span>
           </p>
-          <p className="mt-1 text-[11px] text-[#8E95A0]">
+          <p className="mt-1 text-xs" style={{ color: "var(--ink-muted)" }}>
             Брошюры, медиакиты, прайс-листы и регламенты участия (.pdf)
           </p>
         </div>
@@ -430,25 +462,33 @@ export function EventImportModal({
       <div className="mb-1.5 flex items-center justify-between gap-2">
         <label
           htmlFor="event-import-url"
-          className="block text-[11px] font-semibold uppercase tracking-wider text-[#8E95A0]"
+          className="block text-xs font-medium"
+          style={{ color: "var(--ink-secondary)" }}
         >
           Ссылка на страницу события (URL)
         </label>
         {hasUrl && (
           <span
-            className={cn(
-              "text-[11px] font-medium",
-              isUrlValid ? "text-[#34D399]" : "text-[#E59837]"
-            )}
+            className="inline-flex items-center gap-1.5 text-xs font-medium"
+            style={{
+              color: isUrlValid ? "var(--dot-success)" : "var(--dot-warning)",
+            }}
           >
-            {isUrlValid
-              ? "✓ Протокол корректен"
-              : "Требуется http:// или https://"}
+            <StatusDot tone={isUrlValid ? "success" : "warning"} size="sm" />
+            <span>
+              {isUrlValid
+                ? "Ссылка корректна"
+                : "Укажите ссылку с http:// или https://"}
+            </span>
           </span>
         )}
       </div>
       <div className="relative">
-        <Link2 className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#8E95A0]" />
+        <Link2
+          className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2"
+          style={{ color: "var(--ink-muted)" }}
+          strokeWidth={1.75}
+        />
         <input
           id="event-import-url"
           name="source_url"
@@ -461,12 +501,12 @@ export function EventImportModal({
             setFormError(null);
           }}
           placeholder="https://forum-example.ru/program"
-          className={cn(
-            "h-9 w-full rounded-[6px] border bg-[#12161A] pl-8 pr-8 text-xs text-white placeholder:text-[#8E95A0] [color-scheme:dark] outline-none transition-colors",
+          className="ex-input h-9 w-full pl-8 pr-8 text-xs"
+          style={
             hasUrl && !isUrlValid
-              ? "border-[#E59837]/70 focus:border-[#E59837]"
-              : "border-[#262D35] focus:border-[#E5C378] focus:shadow-[0_0_0_1px_rgba(229,195,120,0.25)]"
-          )}
+              ? { borderColor: "var(--dot-warning)" }
+              : undefined
+          }
         />
         {hasUrl && (
           <button
@@ -474,7 +514,8 @@ export function EventImportModal({
             disabled={isBusy}
             onClick={() => setSourceUrl("")}
             aria-label="Очистить URL"
-            className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-[#8E95A0] hover:text-white transition-colors"
+            className="ex-focus-ring absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 transition-colors hover:text-[var(--ink-primary)] cursor-pointer"
+            style={{ color: "var(--ink-muted)" }}
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -488,12 +529,16 @@ export function EventImportModal({
       <div className="mb-1.5 flex items-center justify-between gap-2">
         <label
           htmlFor="event-import-text"
-          className="block text-[11px] font-semibold uppercase tracking-wider text-[#8E95A0]"
+          className="block text-xs font-medium"
+          style={{ color: "var(--ink-secondary)" }}
         >
           Текстовый конспект, программа или прайс
         </label>
         {hasText && (
-          <span className="text-[11px] text-[#8E95A0] tabular-nums">
+          <span
+            className="text-xs tabular-nums"
+            style={{ color: "var(--ink-muted)" }}
+          >
             {trimmedText.length} симв.
           </span>
         )}
@@ -506,7 +551,7 @@ export function EventImportModal({
             type="button"
             disabled={isBusy}
             onClick={() => handleInsertTemplate(tpl.snippet)}
-            className="rounded-[5px] border border-[#7C5A20]/50 bg-[#1E190E] px-2 py-1 text-[11px] font-medium text-[#E5C378] hover:border-[#E5C378] hover:bg-[#261E0F] hover:text-white transition-colors disabled:opacity-50 cursor-pointer"
+            className="ex-chip-toggle ex-focus-ring px-2.5 py-1 text-xs font-medium cursor-pointer disabled:opacity-45"
           >
             {tpl.label}
           </button>
@@ -526,423 +571,458 @@ export function EventImportModal({
           setFormError(null);
         }}
         placeholder="Вставьте переписку с организатором, прайс-лист (посетитель/спикер/стенд), условия участия и программу..."
-        className="w-full rounded-[6px] border border-[#262D35] bg-[#12161A] p-2.5 text-xs leading-relaxed text-white placeholder:text-[#8E95A0] [color-scheme:dark] outline-none focus:border-[#E5C378] focus:shadow-[0_0_0_1px_rgba(229,195,120,0.25)] transition-colors scrollbar-thin"
+        className="ex-input w-full p-2.5 text-xs leading-relaxed scrollbar-thin"
       />
     </div>
   );
 
-  return createPortal(
-    <AnimatePresence>
-      {isOpen && (
-        <div className="fixed inset-0 z-[10000] flex items-center justify-center p-3 sm:p-4">
-          <motion.div
-            key="import-modal-backdrop"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.18, ease: "easeOut" }}
-            className="fixed inset-0 bg-black/75 backdrop-blur-md"
-            onClick={() => {
-              if (!isBusy) onClose();
+  return (
+    <ModalDialog
+      isOpen={isOpen}
+      onClose={onClose}
+      preventClose={isBusy}
+      title={
+        initialEventTitle
+          ? "Обогащение карточки площадки"
+          : "Импорт площадки из PDF, URL или текста"
+      }
+      subtitle={
+        initialEventTitle
+          ? "Дополните карточку площадки свежей брошюрой, ссылкой или тарифами"
+          : "Загрузите брошюру, ссылку или текст — карточка и тарифы заполнятся автоматически"
+      }
+      icon={<Upload className="h-4 w-4" strokeWidth={1.85} />}
+      maxWidthClassName={activeTab === "manual" ? "max-w-3xl" : "max-w-2xl"}
+    >
+      <div className="space-y-4">
+        {initialEventTitle && (
+          <div
+            className="flex items-center justify-between gap-3 rounded-[8px] border-l-2 px-3.5 py-2.5 text-xs"
+            style={{
+              borderLeftColor: "var(--accent)",
+              backgroundColor: "var(--accent-soft)",
             }}
-          />
-
-          <motion.div
-            key="import-modal-content"
-            initial={{ opacity: 0, scale: 0.96, y: 10 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.96, y: 8 }}
-            transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-            className={cn(
-              "relative z-10 w-full max-h-[90vh] overflow-y-auto rounded-[10px] border border-[#7C5A20] bg-[#161B22] text-white shadow-[0_25px_60px_-15px_rgba(0,0,0,0.9),0_0_24px_rgba(229,195,120,0.12)] scrollbar-thin",
-              activeTab === "manual" ? "max-w-3xl" : "max-w-2xl"
-            )}
           >
-            {/* Шапка модалки */}
-            <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-[#21262F] bg-[#12161A] px-4 py-3 sm:px-5">
-              <div className="flex items-center gap-2 min-w-0">
-                <span
-                  className="text-[#E5C378] text-xs not-italic leading-none select-none shrink-0"
-                  aria-hidden="true"
-                >
-                  ✦
-                </span>
-                <h2 className="truncate font-serif italic text-base font-semibold tracking-tight text-[#E5C378]">
-                  {initialEventTitle
-                    ? "Сборщик досье · Обогащение площадки"
-                    : "Сборщик досье · Добавление площадки"}
-                </h2>
-              </div>
+            <span
+              className="shrink-0 font-medium"
+              style={{ color: "var(--accent)" }}
+            >
+              Целевая площадка
+            </span>
+            <span
+              className="truncate font-semibold"
+              style={{ color: "var(--ink-primary)" }}
+            >
+              {initialEventTitle}
+            </span>
+          </div>
+        )}
 
+        {/* Переключатель 5 вкладок на треке Уровня 2 (--bg-well) */}
+        <div
+          role="tablist"
+          aria-label="Способы добавления площадки"
+          className={cn(
+            "grid grid-cols-2 gap-1 rounded-[8px] p-1",
+            allowManualTab ? "sm:grid-cols-5" : "sm:grid-cols-4"
+          )}
+          style={{ backgroundColor: "var(--bg-well)" }}
+        >
+          {tabs.map((tab) => {
+            const isActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                disabled={isBusy}
+                onClick={() => {
+                  setActiveTab(tab.id);
+                  setFormError(null);
+                }}
+                className="ex-focus-ring flex items-center justify-center gap-1.5 rounded-[6px] px-2 py-1.5 text-xs font-medium transition-colors duration-150 cursor-pointer disabled:opacity-50"
+                style={{
+                  backgroundColor: isActive
+                    ? "var(--bg-surface)"
+                    : "transparent",
+                  color: isActive
+                    ? "var(--ink-primary)"
+                    : "var(--ink-muted)",
+                  boxShadow: isActive ? "var(--shadow-control)" : "none",
+                }}
+              >
+                {tab.icon}
+                <span className="truncate">{tab.label}</span>
+                {tab.isFilled &&
+                  (tab.badgeText ? (
+                    <span
+                      className="text-xs font-semibold tabular-nums"
+                      style={{ color: "var(--dot-success)" }}
+                    >
+                      {tab.badgeText}
+                    </span>
+                  ) : (
+                    <StatusDot tone="success" size="sm" />
+                  ))}
+              </button>
+            );
+          })}
+        </div>
+
+        {activeTab === "manual" && allowManualTab ? (
+          <div
+            className="rounded-[8px] border p-4"
+            style={{
+              borderColor: "var(--border-hairline)",
+              backgroundColor: "var(--bg-surface)",
+            }}
+          >
+            <EventFieldsEditorForm
+              mode="create"
+              isSubmitting={createManualMutation.isPending}
+              onSubmit={handleManualCreate}
+              onCancel={onClose}
+            />
+          </div>
+        ) : (
+          <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+            {/* Скрытый input для PDF, доступный из всех вкладок */}
+            <input
+              ref={fileInputRef}
+              id="event-import-file"
+              name="file"
+              type="file"
+              accept=".pdf,application/pdf"
+              aria-label="Загрузить PDF-брошюру"
+              disabled={isBusy}
+              onChange={(e) => {
+                acceptFile(e.target.files?.[0]);
+                e.target.value = "";
+              }}
+              className="hidden"
+            />
+
+            {formError && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-[8px] border px-3.5 py-2.5 text-xs"
+                style={{
+                  borderColor: "var(--dot-danger)",
+                  backgroundColor: "var(--bg-hover)",
+                  color: "var(--dot-danger)",
+                }}
+              >
+                <AlertCircle
+                  className="mt-0.5 h-4 w-4 shrink-0"
+                  strokeWidth={1.75}
+                />
+                <span>{formError}</span>
+              </div>
+            )}
+
+            {/* Блок ввода активной вкладки */}
+            <div
+              className="rounded-[8px] border p-4"
+              style={{
+                borderColor: "var(--border-hairline)",
+                backgroundColor: "var(--bg-hover)",
+              }}
+            >
+              {activeTab === "pdf" && renderPdfField(false)}
+              {activeTab === "url" && renderUrlField()}
+              {activeTab === "text" && renderTextField(6)}
+              {activeTab === "all" && (
+                <div className="space-y-4">
+                  {renderPdfField(true)}
+                  <div
+                    className="border-t pt-4"
+                    style={{ borderColor: "var(--border-hairline)" }}
+                  >
+                    {renderUrlField()}
+                  </div>
+                  <div
+                    className="border-t pt-4"
+                    style={{ borderColor: "var(--border-hairline)" }}
+                  >
+                    {renderTextField(4)}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Компактная строка статуса собранных источников */}
+            <div
+              className="flex flex-wrap items-center justify-between gap-2 rounded-[8px] border px-3.5 py-2.5"
+              style={{
+                borderColor: "var(--border-hairline)",
+                backgroundColor: "var(--bg-surface)",
+              }}
+            >
+              <span
+                className="text-xs font-medium tabular-nums"
+                style={{ color: "var(--ink-muted)" }}
+              >
+                Источники · {filledSourcesCount}/3
+              </span>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  data-active={hasPdf || activeTab === "pdf"}
+                  onClick={() => setActiveTab("pdf")}
+                  className="ex-chip-toggle ex-focus-ring inline-flex max-w-[220px] items-center gap-1.5 px-2.5 py-1 text-xs font-medium cursor-pointer disabled:opacity-50"
+                  title={
+                    selectedFile
+                      ? `${selectedFile.name} · ${formatFileSize(selectedFile.size)}`
+                      : "Перейти к загрузке PDF"
+                  }
+                >
+                  <StatusDot tone={hasPdf ? "success" : "neutral"} size="sm" />
+                  <span className="truncate tabular-nums">
+                    {selectedFile
+                      ? `${selectedFile.name} (${formatFileSize(selectedFile.size)})`
+                      : "PDF-файл"}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  data-active={hasUrl || activeTab === "url"}
+                  onClick={() => setActiveTab("url")}
+                  className="ex-chip-toggle ex-focus-ring inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium cursor-pointer disabled:opacity-50"
+                  title={hasUrl ? trimmedUrl : "Перейти к вводу URL"}
+                >
+                  <StatusDot
+                    tone={
+                      isUrlValid ? "success" : hasUrl ? "warning" : "neutral"
+                    }
+                    size="sm"
+                  />
+                  <span>URL</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  data-active={hasText || activeTab === "text"}
+                  onClick={() => setActiveTab("text")}
+                  className="ex-chip-toggle ex-focus-ring inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium cursor-pointer disabled:opacity-50"
+                  title="Перейти к текстовому конспекту"
+                >
+                  <StatusDot tone={hasText ? "success" : "neutral"} size="sm" />
+                  <span className="tabular-nums">
+                    {hasText ? `Текст (${trimmedText.length})` : "Текст"}
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            {/* Прогресс распознавания ИИ или карточка результата */}
+            {uploadMutation.isPending ? (
+              <div
+                className="rounded-[8px] border p-3.5 space-y-3"
+                style={{
+                  borderColor: "var(--border-control)",
+                  backgroundColor: "var(--bg-hover)",
+                }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span
+                    className="flex items-center gap-2 text-xs font-semibold"
+                    style={{ color: "var(--ink-primary)" }}
+                  >
+                    <Loader2
+                      className="h-3.5 w-3.5 animate-spin"
+                      style={{ color: "var(--accent)" }}
+                    />
+                    <span>Обработка материалов и заполнение карточки…</span>
+                  </span>
+                  <span
+                    className="font-mono text-xs tabular-nums"
+                    style={{ color: "var(--accent)" }}
+                  >
+                    {formatElapsed(elapsedSeconds)}
+                  </span>
+                </div>
+
+                <AiProgressBar progressPercent={null} active size="thin" />
+
+                <ol className="space-y-1.5 text-xs">
+                  {PIPELINE_STEPS.map((step) => {
+                    const isDone = activePipelineStep > step.id;
+                    const isCurrent = activePipelineStep === step.id;
+                    return (
+                      <li
+                        key={step.id}
+                        className="flex items-center gap-2 transition-colors duration-150"
+                        style={{
+                          color: isDone
+                            ? "var(--dot-success)"
+                            : isCurrent
+                              ? "var(--ink-primary)"
+                              : "var(--ink-muted)",
+                          fontWeight: isCurrent ? 500 : 400,
+                        }}
+                      >
+                        <span
+                          className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border text-[11px] tabular-nums"
+                          style={{
+                            borderColor: isDone
+                              ? "var(--dot-success)"
+                              : isCurrent
+                                ? "var(--accent)"
+                                : "var(--border-control)",
+                            color: isDone
+                              ? "var(--dot-success)"
+                              : isCurrent
+                                ? "var(--accent)"
+                                : "var(--ink-muted)",
+                          }}
+                        >
+                          {isDone ? (
+                            <Check className="h-2.5 w-2.5 stroke-[2.5]" />
+                          ) : (
+                            step.id
+                          )}
+                        </span>
+                        <span>{step.label}</span>
+                      </li>
+                    );
+                  })}
+                </ol>
+              </div>
+            ) : uploadResult ? (
+              <div
+                className="rounded-[8px] border border-l-2 p-4 text-xs space-y-3"
+                style={{
+                  borderColor: "var(--border-hairline)",
+                  borderLeftColor: "var(--dot-success)",
+                  backgroundColor: "var(--bg-hover)",
+                }}
+              >
+                <div className="flex items-start justify-between gap-2.5">
+                  <div className="flex items-start gap-2 min-w-0">
+                    <CheckCircle2
+                      className="mt-0.5 h-4 w-4 shrink-0"
+                      style={{ color: "var(--dot-success)" }}
+                      strokeWidth={1.85}
+                    />
+                    <span
+                      className="font-semibold leading-snug"
+                      style={{ color: "var(--ink-primary)" }}
+                    >
+                      {uploadResult.canonical_title}
+                    </span>
+                  </div>
+
+                  <span
+                    className="inline-flex items-center gap-1.5 shrink-0 font-medium"
+                    style={{ color: "var(--ink-secondary)" }}
+                  >
+                    <StatusDot
+                      tone={
+                        uploadResult.data_status === "ready"
+                          ? "success"
+                          : "warning"
+                      }
+                      size="md"
+                    />
+                    <span>
+                      {uploadResult.data_status === "ready"
+                        ? "Готово к КП"
+                        : "Нужны данные"}
+                    </span>
+                  </span>
+                </div>
+
+                <p
+                  className="leading-relaxed"
+                  style={{ color: "var(--ink-secondary)" }}
+                >
+                  {uploadResult.message}
+                </p>
+
+                <div
+                  className="flex items-center justify-between rounded-[6px] border px-3 py-2"
+                  style={{
+                    borderColor: "var(--border-hairline)",
+                    backgroundColor: "var(--bg-surface)",
+                  }}
+                >
+                  <span style={{ color: "var(--ink-muted)" }}>
+                    Извлечено тарифов:
+                  </span>
+                  <strong
+                    className="font-semibold tabular-nums"
+                    style={{ color: "var(--ink-primary)" }}
+                  >
+                    {uploadResult.tariffs_count}{" "}
+                    {pluralizeRu(uploadResult.tariffs_count, [
+                      "тариф",
+                      "тарифа",
+                      "тарифов",
+                    ])}
+                  </strong>
+                </div>
+
+                {onOpenEventDetails && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const eventId = uploadResult.event_id;
+                      onClose();
+                      onOpenEventDetails(eventId);
+                    }}
+                    className="ex-action-soft ex-focus-ring flex w-full h-9 items-center justify-center gap-1.5 text-xs font-medium cursor-pointer"
+                  >
+                    <span>Открыть и проверить поля / цены</span>
+                    <ArrowRight
+                      className="ex-arrow h-3.5 w-3.5"
+                      strokeWidth={1.85}
+                    />
+                  </button>
+                )}
+              </div>
+            ) : null}
+
+            {/* Кнопки действия */}
+            <div
+              className="flex flex-col-reverse gap-2 border-t pt-3.5 sm:flex-row sm:items-center sm:justify-end"
+              style={{ borderColor: "var(--border-hairline)" }}
+            >
               <button
                 type="button"
                 disabled={isBusy}
                 onClick={onClose}
-                aria-label="Закрыть окно"
-                className="shrink-0 rounded-[6px] border border-[#7C5A20]/40 bg-[#161B22] p-1.5 text-[#E5C378] transition-all duration-150 hover:border-[#E5C378] hover:bg-[#261E0F] hover:text-white disabled:opacity-50 outline-none"
+                className="ex-control ex-focus-ring inline-flex h-9 items-center justify-center px-4 text-xs font-medium cursor-pointer disabled:opacity-45"
+                style={{ color: "var(--ink-primary)" }}
               >
-                <X className="h-4 w-4 stroke-[2]" />
+                {uploadResult ? "Закрыть" : "Отмена"}
+              </button>
+              <button
+                type="submit"
+                disabled={isBusy || filledSourcesCount === 0}
+                className="ex-btn-cta ex-focus-ring inline-flex h-9 items-center justify-center gap-1.5 px-4 text-xs font-medium cursor-pointer"
+              >
+                {uploadMutation.isPending ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <span>Распознаём...</span>
+                  </>
+                ) : (
+                  <>
+                    <Upload className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    <span>Распознать и сохранить</span>
+                  </>
+                )}
               </button>
             </div>
-
-            <div className="space-y-3.5 p-4 sm:p-5">
-              {initialEventTitle && (
-                <div className="flex items-center justify-between gap-2 rounded-[6px] border border-[#7C5A20]/50 bg-[#1E190E] px-3 py-2 text-xs">
-                  <span className="shrink-0 text-[11px] uppercase tracking-wider text-[#E5C378]/80">
-                    Целевое событие
-                    {targetEventId != null ? ` #${targetEventId}` : ""}
-                  </span>
-                  <span className="truncate font-medium text-white">
-                    {initialEventTitle}
-                  </span>
-                </div>
-              )}
-
-              {/* Переключатель вкладок */}
-              <div
-                role="tablist"
-                aria-label="Способы добавления площадки"
-                className={cn(
-                  "grid grid-cols-2 gap-1.5 rounded-[8px] border border-[#262D35] bg-[#0B0E12] p-1",
-                  allowManualTab ? "sm:grid-cols-5" : "sm:grid-cols-4"
-                )}
-              >
-                {tabs.map((tab) => {
-                  const isActive = activeTab === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={isActive}
-                      disabled={isBusy}
-                      onClick={() => {
-                        setActiveTab(tab.id);
-                        setFormError(null);
-                      }}
-                      className={cn(
-                        "flex items-center justify-center gap-1.5 rounded-[6px] px-2 py-1.5 text-[11px] font-medium transition-all cursor-pointer disabled:opacity-60",
-                        isActive
-                          ? "border border-[#7C5A20] bg-[#1E190E] text-[#E5C378] shadow-xs"
-                          : "border border-transparent text-[#8E95A0] hover:bg-[#161B22] hover:text-white"
-                      )}
-                    >
-                      {tab.icon}
-                      <span className="truncate">{tab.label}</span>
-                      {tab.isFilled && (
-                        <span
-                          className={cn(
-                            "inline-flex items-center justify-center text-[11px] font-semibold",
-                            tab.badgeText
-                              ? "rounded bg-[#34D399]/15 px-1 text-[#34D399] tabular-nums"
-                              : "text-[#34D399]"
-                          )}
-                          title="Источник заполнен"
-                        >
-                          {tab.badgeText ?? "✓"}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {activeTab === "manual" && allowManualTab ? (
-                <div className="rounded-[8px] border border-[#262D35] bg-[#0B0E12]/60 p-3.5 sm:p-4">
-                  <EventFieldsEditorForm
-                    mode="create"
-                    isSubmitting={createManualMutation.isPending}
-                    onSubmit={handleManualCreate}
-                    onCancel={onClose}
-                  />
-                </div>
-              ) : (
-                <form
-                  onSubmit={handleSubmit}
-                  className="space-y-3.5"
-                  noValidate
-                >
-                  {/* Скрытый input для выбора PDF-файла, доступный из любой вкладки */}
-                  <input
-                    ref={fileInputRef}
-                    id="event-import-file"
-                    name="file"
-                    type="file"
-                    accept=".pdf,application/pdf"
-                    aria-label="Загрузить PDF-брошюру"
-                    disabled={isBusy}
-                    onChange={(e) => {
-                      acceptFile(e.target.files?.[0]);
-                      e.target.value = "";
-                    }}
-                    className="hidden"
-                  />
-
-                  {formError && (
-                    <div
-                      role="alert"
-                      className="flex items-start gap-2 rounded-[6px] border border-[#EA4335]/40 bg-[#EA4335]/10 px-3 py-2 text-xs text-[#FCA5A5]"
-                    >
-                      <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#F87171]" />
-                      <span>{formError}</span>
-                    </div>
-                  )}
-
-                  {/* Блок ввода активной вкладки */}
-                  <div className="rounded-[8px] border border-[#262D35] bg-[#0B0E12]/60 p-3.5">
-                    {activeTab === "pdf" && renderPdfField(false)}
-                    {activeTab === "url" && renderUrlField()}
-                    {activeTab === "text" && renderTextField(6)}
-                    {activeTab === "all" && (
-                      <div className="space-y-4">
-                        {renderPdfField(true)}
-                        <div className="border-t border-[#21262F] pt-3.5">
-                          {renderUrlField()}
-                        </div>
-                        <div className="border-t border-[#21262F] pt-3.5">
-                          {renderTextField(4)}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Компактная горизонтальная строка статуса источников */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-[#21262F] bg-[#12161A] px-3 py-2">
-                    <span className="text-[11px] font-semibold uppercase tracking-wider text-[#8E95A0] tabular-nums">
-                      Источники · {filledSourcesCount}/3
-                    </span>
-
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => setActiveTab("pdf")}
-                        className={cn(
-                          "inline-flex max-w-[220px] items-center gap-1.5 rounded-[6px] border px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer disabled:opacity-60",
-                          hasPdf
-                            ? "border-[#34D399]/50 bg-[#0E241E] text-[#34D399]"
-                            : activeTab === "pdf"
-                              ? "border-[#7C5A20] bg-[#1E190E] text-[#E5C378]"
-                              : "border-[#262D35] bg-[#0B0E12] text-[#8E95A0] hover:border-[#38414F] hover:text-white"
-                        )}
-                        title={
-                          selectedFile
-                            ? `${selectedFile.name} · ${formatFileSize(selectedFile.size)}`
-                            : "Перейти к загрузке PDF"
-                        }
-                      >
-                        {hasPdf ? (
-                          <Check className="h-3 w-3 shrink-0 stroke-[2.5]" />
-                        ) : (
-                          <FileText className="h-3 w-3 shrink-0" />
-                        )}
-                        <span className="truncate tabular-nums">
-                          {selectedFile
-                            ? `${selectedFile.name} (${formatFileSize(selectedFile.size)})`
-                            : "PDF-файл"}
-                        </span>
-                      </button>
-
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => setActiveTab("url")}
-                        className={cn(
-                          "inline-flex items-center gap-1.5 rounded-[6px] border px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer disabled:opacity-60",
-                          isUrlValid
-                            ? "border-[#34D399]/50 bg-[#0E241E] text-[#34D399]"
-                            : hasUrl
-                              ? "border-[#E59837]/60 bg-[#22160C] text-[#E59837]"
-                              : activeTab === "url"
-                                ? "border-[#7C5A20] bg-[#1E190E] text-[#E5C378]"
-                                : "border-[#262D35] bg-[#0B0E12] text-[#8E95A0] hover:border-[#38414F] hover:text-white"
-                        )}
-                        title={hasUrl ? trimmedUrl : "Перейти к вводу URL"}
-                      >
-                        {isUrlValid ? (
-                          <Check className="h-3 w-3 shrink-0 stroke-[2.5]" />
-                        ) : (
-                          <Link2 className="h-3 w-3 shrink-0" />
-                        )}
-                        <span>URL</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => setActiveTab("text")}
-                        className={cn(
-                          "inline-flex items-center gap-1.5 rounded-[6px] border px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer disabled:opacity-60",
-                          hasText
-                            ? "border-[#34D399]/50 bg-[#0E241E] text-[#34D399]"
-                            : activeTab === "text"
-                              ? "border-[#7C5A20] bg-[#1E190E] text-[#E5C378]"
-                              : "border-[#262D35] bg-[#0B0E12] text-[#8E95A0] hover:border-[#38414F] hover:text-white"
-                        )}
-                        title="Перейти к текстовому конспекту"
-                      >
-                        {hasText ? (
-                          <Check className="h-3 w-3 shrink-0 stroke-[2.5]" />
-                        ) : (
-                          <AlignLeft className="h-3 w-3 shrink-0" />
-                        )}
-                        <span className="tabular-nums">
-                          {hasText ? `Текст (${trimmedText.length})` : "Текст"}
-                        </span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Условный блок: шаги обработки ИИ или карточка результата */}
-                  {uploadMutation.isPending ? (
-                    <div className="rounded-[8px] border border-[#7C5A20]/60 bg-[#1E190E]/70 p-3 space-y-2.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="flex items-center gap-1.5 text-xs font-semibold text-[#E5C378]">
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          <span>Обработка досье...</span>
-                        </span>
-                        <span className="text-[11px] font-mono text-[#E5C378] tabular-nums">
-                          {formatElapsed(elapsedSeconds)}
-                        </span>
-                      </div>
-                      <ol className="space-y-1.5 text-[11px]">
-                        {PIPELINE_STEPS.map((step) => {
-                          const isDone = activePipelineStep > step.id;
-                          const isCurrent = activePipelineStep === step.id;
-                          return (
-                            <li
-                              key={step.id}
-                              className={cn(
-                                "flex items-center gap-2 transition-colors",
-                                isDone
-                                  ? "text-[#34D399]"
-                                  : isCurrent
-                                    ? "text-white font-medium"
-                                    : "text-[#8E95A0]"
-                              )}
-                            >
-                              <span
-                                className={cn(
-                                  "flex h-4 w-4 shrink-0 items-center justify-center rounded-full border text-[11px] tabular-nums",
-                                  isDone
-                                    ? "border-[#34D399]/60 bg-[#34D399]/15 text-[#34D399]"
-                                    : isCurrent
-                                      ? "border-[#E5C378] bg-[#E5C378]/15 text-[#E5C378]"
-                                      : "border-[#262D35] text-[#8E95A0]"
-                                )}
-                              >
-                                {isDone ? (
-                                  <Check className="h-2.5 w-2.5 stroke-[2.5]" />
-                                ) : (
-                                  step.id
-                                )}
-                              </span>
-                              <span>{step.label}</span>
-                            </li>
-                          );
-                        })}
-                      </ol>
-                    </div>
-                  ) : uploadResult ? (
-                    <div className="rounded-[8px] border border-[#1E5241] bg-[#0E241E]/90 p-3 text-xs space-y-2.5">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="flex items-start gap-1.5 font-semibold text-[#34D399] min-w-0">
-                          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
-                          <span className="leading-snug">
-                            {uploadResult.canonical_title}
-                          </span>
-                        </div>
-                        <Badge
-                          variant={
-                            uploadResult.data_status === "ready"
-                              ? "ebEmerald"
-                              : "ebAmber"
-                          }
-                          asSlanted={false}
-                          className="text-[11px] shrink-0"
-                        >
-                          {uploadResult.data_status === "ready"
-                            ? "Готово к КП"
-                            : "Требует обогащения"}
-                        </Badge>
-                      </div>
-
-                      <p className="text-[11px] text-[#D1D5DB] leading-relaxed">
-                        {uploadResult.message}
-                      </p>
-
-                      <div className="flex items-center justify-between rounded-[6px] border border-[#1E5241]/80 bg-[#0B0E12]/60 px-2.5 py-1.5 text-[11px]">
-                        <span className="text-[#8E95A0]">
-                          Извлечено тарифов:
-                        </span>
-                        <strong className="text-white font-semibold tabular-nums">
-                          {uploadResult.tariffs_count}{" "}
-                          {pluralizeRu(uploadResult.tariffs_count, [
-                            "тариф",
-                            "тарифа",
-                            "тарифов",
-                          ])}
-                        </strong>
-                      </div>
-
-                      {onOpenEventDetails && (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => {
-                            const eventId = uploadResult.event_id;
-                            onClose();
-                            onOpenEventDetails(eventId);
-                          }}
-                          className="w-full h-8 border-[#34D399]/50 bg-[#12161A] text-xs font-semibold text-[#34D399] hover:border-[#34D399] hover:bg-[#1E5241]/40 hover:text-white"
-                        >
-                          <span>Открыть и проверить поля / цены</span>
-                          <ArrowRight className="h-3.5 w-3.5" />
-                        </Button>
-                      )}
-                    </div>
-                  ) : null}
-
-                  {/* Компактный футер */}
-                  <div className="flex flex-col-reverse gap-2 border-t border-[#21262F] pt-3 sm:flex-row sm:items-center sm:justify-end">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={isBusy}
-                      onClick={onClose}
-                      className="border-[#262D35] bg-[#161B22] text-xs text-[#D1D5DB] hover:border-[#E5C378] hover:text-white"
-                    >
-                      {uploadResult ? "Закрыть" : "Отмена"}
-                    </Button>
-                    <Button
-                      type="submit"
-                      variant="monolith"
-                      size="sm"
-                      disabled={isBusy || filledSourcesCount === 0}
-                      className="text-xs font-semibold px-4"
-                    >
-                      {uploadMutation.isPending ? (
-                        <>
-                          <Loader2 className="h-3.5 w-3.5 animate-spin text-[#E5C378]" />
-                          <span>Распознаём...</span>
-                        </>
-                      ) : (
-                        <>
-                          <Upload className="h-3.5 w-3.5 text-[#E5C378] monolith-icon" />
-                          <span>Распознать и сохранить</span>
-                        </>
-                      )}
-                    </Button>
-                  </div>
-                </form>
-              )}
-            </div>
-          </motion.div>
-        </div>
-      )}
-    </AnimatePresence>,
-    document.body
+          </form>
+        )}
+      </div>
+    </ModalDialog>
   );
 }

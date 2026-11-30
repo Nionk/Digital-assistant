@@ -16,11 +16,9 @@ import type {
   EventTariffWriteIn,
   ParticipationRole,
 } from "@/api/types";
-import { Button } from "@/components/ui/button";
 import { CustomSelect } from "@/components/ui/custom-select";
 import { DateInput } from "@/components/ui/date-input";
 import { FORMAT_LABELS, formatRub } from "@/lib/formatters";
-import { cn } from "@/lib/utils";
 import { CATALOG_ROLE_LABELS } from "./catalog/catalogUtils";
 
 const VAT_RATE = 1.2;
@@ -274,7 +272,6 @@ export function EventFieldsEditorForm({
       return;
     }
 
-    // Если менеджер ввёл URL в инпут, но не нажал "+", аккуратно валидируем и добавляем
     const pendingUrl = urlInput.trim();
     const finalSourceUrls = [...sourceUrls];
     if (pendingUrl) {
@@ -298,7 +295,6 @@ export function EventFieldsEditorForm({
       }
     }
 
-    // Аналогично для незафиксированного тега тематики
     const pendingTheme = themeInput.trim();
     const finalThemes = [...themes];
     if (
@@ -388,9 +384,14 @@ export function EventFieldsEditorForm({
       {formError && (
         <div
           role="alert"
-          className="flex items-start gap-2 rounded-[6px] border border-[#EA4335]/40 bg-[#EA4335]/10 px-3 py-2 text-xs text-[#FCA5A5]"
+          className="flex items-start gap-2 rounded-[8px] border px-3.5 py-2.5 text-xs"
+          style={{
+            borderColor: "var(--dot-danger)",
+            backgroundColor: "var(--bg-hover)",
+            color: "var(--dot-danger)",
+          }}
         >
-          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#F87171]" />
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.75} />
           <span>{formError}</span>
         </div>
       )}
@@ -400,7 +401,8 @@ export function EventFieldsEditorForm({
         <div className="sm:col-span-8">
           <label
             htmlFor="event-editor-title"
-            className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[#8E95A0]"
+            className="mb-1.5 block text-xs font-medium"
+            style={{ color: "var(--ink-secondary)" }}
           >
             Название мероприятия *
           </label>
@@ -416,12 +418,15 @@ export function EventFieldsEditorForm({
               setFormError(null);
             }}
             placeholder="Например: Форум 100+ TechnoBuild 2026"
-            className="h-9 w-full rounded-[6px] border border-[#262D35] bg-[#12161A] px-2.5 text-xs text-white placeholder:text-[#8E95A0] [color-scheme:dark] outline-none focus:border-[#E5C378] focus:shadow-[0_0_0_1px_rgba(229,195,120,0.25)] transition-colors"
+            className="ex-input h-9 w-full px-3 text-xs"
           />
         </div>
 
         <div className="sm:col-span-4">
-          <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[#8E95A0]">
+          <span
+            className="mb-1.5 block text-xs font-medium"
+            style={{ color: "var(--ink-secondary)" }}
+          >
             Формат *
           </span>
           <CustomSelect
@@ -429,6 +434,7 @@ export function EventFieldsEditorForm({
             onChange={(val) => setEventFormat(val)}
             options={FORMAT_SELECT_OPTIONS}
             disabled={isSubmitting}
+            ariaLabel="Формат мероприятия"
             className="w-full"
             buttonClassName="w-full h-9 text-xs"
           />
@@ -440,7 +446,8 @@ export function EventFieldsEditorForm({
         <div>
           <label
             htmlFor="event-editor-start-date"
-            className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[#8E95A0]"
+            className="mb-1.5 block text-xs font-medium"
+            style={{ color: "var(--ink-secondary)" }}
           >
             Дата начала *
           </label>
@@ -463,7 +470,8 @@ export function EventFieldsEditorForm({
         <div>
           <label
             htmlFor="event-editor-end-date"
-            className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[#8E95A0]"
+            className="mb-1.5 block text-xs font-medium"
+            style={{ color: "var(--ink-secondary)" }}
           >
             Дата окончания *
           </label>
@@ -483,37 +491,43 @@ export function EventFieldsEditorForm({
       </div>
 
       {/* Локация: Онлайн / Город / Площадка */}
-      <div className="rounded-[8px] border border-[#262D35] bg-[#12161A]/70 p-3 space-y-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-[#8E95A0]">
+      <div
+        className="rounded-[8px] border p-3.5 space-y-3"
+        style={{
+          borderColor: "var(--border-hairline)",
+          backgroundColor: "var(--bg-hover)",
+        }}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span
+            className="text-xs font-semibold"
+            style={{ color: "var(--ink-primary)" }}
+          >
             Локация проведения
           </span>
-          <label
-            htmlFor="event-editor-is-online"
-            className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-[#D1D5DB] select-none"
+
+          <button
+            type="button"
+            disabled={isSubmitting}
+            aria-pressed={isOnline}
+            data-active={isOnline}
+            onClick={() => {
+              setIsOnline((prev) => !prev);
+              setFormError(null);
+            }}
+            className="ex-chip-toggle ex-focus-ring inline-flex h-7 items-center gap-1.5 px-2.5 text-xs font-medium cursor-pointer"
           >
-            <input
-              id="event-editor-is-online"
-              name="is_online"
-              type="checkbox"
-              disabled={isSubmitting}
-              checked={isOnline}
-              onChange={(e) => {
-                setIsOnline(e.target.checked);
-                setFormError(null);
-              }}
-              className="h-3.5 w-3.5 rounded accent-[#E5C378]"
-            />
-            <Globe className="h-3.5 w-3.5 text-[#529E85]" strokeWidth={1.75} />
+            <Globe className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
             <span>Онлайн-мероприятие</span>
-          </label>
+          </button>
         </div>
 
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label
               htmlFor="event-editor-city"
-              className="mb-1 block text-[11px] text-[#8E95A0]"
+              className="mb-1 block text-xs"
+              style={{ color: "var(--ink-muted)" }}
             >
               Город {!isOnline ? "*" : "(опционально для гибрида)"}
             </label>
@@ -528,14 +542,15 @@ export function EventFieldsEditorForm({
                 setFormError(null);
               }}
               placeholder={isOnline ? "Необязательно для онлайн" : "Москва"}
-              className="h-8 w-full rounded-[6px] border border-[#262D35] bg-[#0B0E12] px-2.5 text-xs text-white placeholder:text-[#8E95A0] outline-none focus:border-[#E5C378] transition-colors"
+              className="ex-input h-8 w-full px-2.5 text-xs"
             />
           </div>
 
           <div>
             <label
               htmlFor="event-editor-venue"
-              className="mb-1 block text-[11px] text-[#8E95A0]"
+              className="mb-1 block text-xs"
+              style={{ color: "var(--ink-muted)" }}
             >
               Площадка / адрес / платформа
             </label>
@@ -547,9 +562,11 @@ export function EventFieldsEditorForm({
               value={venue}
               onChange={(e) => setVenue(e.target.value)}
               placeholder={
-                isOnline ? "Zoom / МТС Линк / онлайн-платформа" : "МВЦ «Крокус Экспо»"
+                isOnline
+                  ? "Zoom / МТС Линк / онлайн-платформа"
+                  : "МВЦ «Крокус Экспо»"
               }
-              className="h-8 w-full rounded-[6px] border border-[#262D35] bg-[#0B0E12] px-2.5 text-xs text-white placeholder:text-[#8E95A0] outline-none focus:border-[#E5C378] transition-colors"
+              className="ex-input h-8 w-full px-2.5 text-xs"
             />
           </div>
         </div>
@@ -557,20 +574,19 @@ export function EventFieldsEditorForm({
 
       {/* Краткое описание */}
       <div>
-        <div className="mb-1 flex items-center justify-between gap-2">
+        <div className="mb-1.5 flex items-center justify-between gap-2">
           <label
             htmlFor="event-editor-summary"
-            className="block text-[11px] font-semibold uppercase tracking-wider text-[#8E95A0]"
+            className="block text-xs font-medium"
+            style={{ color: "var(--ink-secondary)" }}
           >
             Краткое описание и аудитория *
           </label>
           <span
-            className={cn(
-              "text-[11px] tabular-nums",
-              summaryLength >= 250 ? "text-[#34D399]" : "text-[#8E95A0]"
-            )}
+            className="text-xs tabular-nums"
+            style={{ color: "var(--ink-muted)" }}
           >
-            {summaryLength} / 250+ симв.
+            {summaryLength > 0 ? `${summaryLength} симв.` : ""}
           </span>
         </div>
         <textarea
@@ -585,19 +601,20 @@ export function EventFieldsEditorForm({
             setFormError(null);
           }}
           placeholder="Краткая концепция, ключевые темы, состав аудитории (девелоперы, проектировщики, генподрядчики)..."
-          className="w-full rounded-[6px] border border-[#262D35] bg-[#12161A] p-2.5 text-xs leading-relaxed text-white placeholder:text-[#8E95A0] [color-scheme:dark] outline-none focus:border-[#E5C378] focus:shadow-[0_0_0_1px_rgba(229,195,120,0.25)] transition-colors scrollbar-thin"
+          className="ex-input w-full p-2.5 text-xs leading-relaxed scrollbar-thin"
         />
       </div>
 
-      {/* Отраслевые тематики (чипсы) */}
+      {/* Отраслевые тематики */}
       <div>
         <label
           htmlFor="event-editor-theme-input"
-          className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[#8E95A0]"
+          className="mb-1.5 block text-xs font-medium"
+          style={{ color: "var(--ink-secondary)" }}
         >
           Отраслевые тематики
         </label>
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-2">
           <input
             id="event-editor-theme-input"
             type="text"
@@ -611,19 +628,18 @@ export function EventFieldsEditorForm({
               }
             }}
             placeholder="КРТ, BIM/ТИМ, архитектура, стройматериалы..."
-            className="h-8 flex-1 rounded-[6px] border border-[#262D35] bg-[#12161A] px-2.5 text-xs text-white placeholder:text-[#8E95A0] outline-none focus:border-[#E5C378] transition-colors"
+            className="ex-input h-8 flex-1 px-2.5 text-xs"
           />
-          <Button
+          <button
             type="button"
-            variant="outline"
-            size="sm"
             disabled={isSubmitting || !themeInput.trim()}
             onClick={handleAddTheme}
-            className="h-8 border-[#7C5A20]/60 bg-[#1E190E] text-xs text-[#E5C378] hover:border-[#E5C378] hover:text-white"
+            className="ex-control ex-focus-ring inline-flex h-8 items-center gap-1 px-2.5 text-xs font-medium cursor-pointer disabled:opacity-45"
+            style={{ color: "var(--ink-primary)" }}
           >
-            <Plus className="h-3.5 w-3.5" />
+            <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
             <span>Добавить</span>
-          </Button>
+          </button>
         </div>
 
         {themes.length > 0 && (
@@ -631,7 +647,12 @@ export function EventFieldsEditorForm({
             {themes.map((tag) => (
               <span
                 key={tag}
-                className="inline-flex items-center gap-1 rounded-[4px] border border-[#262D35] bg-[#12161A] px-2 py-0.5 text-[11px] font-medium text-[#D1D5DB]"
+                className="inline-flex items-center gap-1 rounded-[5px] border px-2 py-0.5 text-xs font-medium"
+                style={{
+                  borderColor: "var(--border-control)",
+                  backgroundColor: "var(--bg-hover)",
+                  color: "var(--ink-primary)",
+                }}
               >
                 <span>{tag}</span>
                 <button
@@ -639,7 +660,8 @@ export function EventFieldsEditorForm({
                   disabled={isSubmitting}
                   onClick={() => handleRemoveTheme(tag)}
                   aria-label={`Удалить тему ${tag}`}
-                  className="text-[#8E95A0] hover:text-[#EF4444] transition-colors"
+                  className="ex-focus-ring rounded p-0.5 transition-colors hover:text-[var(--dot-danger)] cursor-pointer"
+                  style={{ color: "var(--ink-muted)" }}
                 >
                   <X className="h-3 w-3" />
                 </button>
@@ -653,13 +675,18 @@ export function EventFieldsEditorForm({
       <div>
         <label
           htmlFor="event-editor-url-input"
-          className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[#8E95A0]"
+          className="mb-1.5 block text-xs font-medium"
+          style={{ color: "var(--ink-secondary)" }}
         >
           Ссылки на источники (http/https)
         </label>
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-2">
           <div className="relative flex-1">
-            <Link2 className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#8E95A0]" />
+            <Link2
+              className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2"
+              style={{ color: "var(--ink-muted)" }}
+              strokeWidth={1.75}
+            />
             <input
               id="event-editor-url-input"
               type="url"
@@ -673,36 +700,41 @@ export function EventFieldsEditorForm({
                 }
               }}
               placeholder="https://forum-example.ru"
-              className="h-8 w-full rounded-[6px] border border-[#262D35] bg-[#12161A] pl-8 pr-2.5 text-xs text-white placeholder:text-[#8E95A0] outline-none focus:border-[#E5C378] transition-colors"
+              className="ex-input h-8 w-full pl-8 pr-2.5 text-xs"
             />
           </div>
-          <Button
+          <button
             type="button"
-            variant="outline"
-            size="sm"
             disabled={isSubmitting || !urlInput.trim()}
             onClick={handleAddSourceUrl}
-            className="h-8 border-[#7C5A20]/60 bg-[#1E190E] text-xs text-[#E5C378] hover:border-[#E5C378] hover:text-white"
+            className="ex-control ex-focus-ring inline-flex h-8 items-center gap-1 px-2.5 text-xs font-medium cursor-pointer disabled:opacity-45"
+            style={{ color: "var(--ink-primary)" }}
           >
-            <Plus className="h-3.5 w-3.5" />
+            <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
             <span>Добавить</span>
-          </Button>
+          </button>
         </div>
 
         {sourceUrls.length > 0 && (
-          <ul className="mt-2 space-y-1">
+          <ul className="mt-2 space-y-1.5">
             {sourceUrls.map((url) => (
               <li
                 key={url}
-                className="flex items-center justify-between gap-2 rounded-[5px] border border-[#262D35] bg-[#12161A] px-2.5 py-1 text-[11px] text-[#D1D5DB]"
+                className="flex items-center justify-between gap-2 rounded-[6px] border px-2.5 py-1.5 text-xs"
+                style={{
+                  borderColor: "var(--border-hairline)",
+                  backgroundColor: "var(--bg-hover)",
+                  color: "var(--ink-primary)",
+                }}
               >
-                <span className="truncate font-mono">{url}</span>
+                <span className="truncate font-mono text-xs">{url}</span>
                 <button
                   type="button"
                   disabled={isSubmitting}
                   onClick={() => handleRemoveSourceUrl(url)}
                   aria-label={`Удалить ссылку ${url}`}
-                  className="shrink-0 text-[#8E95A0] hover:text-[#EF4444] transition-colors"
+                  className="ex-focus-ring shrink-0 rounded p-0.5 transition-colors hover:text-[var(--dot-danger)] cursor-pointer"
+                  style={{ color: "var(--ink-muted)" }}
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -713,36 +745,51 @@ export function EventFieldsEditorForm({
       </div>
 
       {/* Редактор тарифов */}
-      <div className="rounded-[8px] border border-[#262D35] bg-[#12161A]/70 p-3 space-y-2.5">
+      <div
+        className="rounded-[8px] border p-3.5 space-y-3"
+        style={{
+          borderColor: "var(--border-hairline)",
+          backgroundColor: "var(--bg-hover)",
+        }}
+      >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <span className="block text-[11px] font-semibold uppercase tracking-wider text-[#E5C378]">
+            <span
+              className="block text-xs font-semibold tabular-nums"
+              style={{ color: "var(--ink-primary)" }}
+            >
               Тарифы участия ({tariffs.length})
             </span>
-            <span className="text-[11px] text-[#8E95A0]">
+            <span className="text-xs" style={{ color: "var(--ink-muted)" }}>
               Все цены в базе приводятся к единому базису с НДС 20%
             </span>
           </div>
-          <Button
+          <button
             type="button"
-            variant="outline"
-            size="sm"
             disabled={isSubmitting}
             onClick={handleAddTariff}
-            className="h-7 border-[#7C5A20]/70 bg-[#1E190E] px-2.5 text-[11px] text-[#E5C378] hover:border-[#E5C378] hover:bg-[#261E0F] hover:text-white"
+            className="ex-control ex-focus-ring inline-flex h-8 items-center gap-1.5 px-2.5 text-xs font-medium cursor-pointer disabled:opacity-45"
+            style={{ color: "var(--ink-primary)" }}
           >
-            <Plus className="h-3 w-3" />
+            <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
             <span>Добавить тариф</span>
-          </Button>
+          </button>
         </div>
 
         {tariffs.length === 0 ? (
-          <p className="rounded-[6px] border border-dashed border-[#262D35] bg-[#0B0E12]/60 px-3 py-3 text-center text-[11px] text-[#8E95A0]">
+          <p
+            className="rounded-[6px] border border-dashed px-3 py-4 text-center text-xs"
+            style={{
+              borderColor: "var(--border-control)",
+              backgroundColor: "var(--bg-surface)",
+              color: "var(--ink-muted)",
+            }}
+          >
             Тарифы пока не добавлены. Без тарифа с известной стоимостью карточка
-            останется в статусе «Требует обогащения».
+            останется в статусе «Нужны данные».
           </p>
         ) : (
-          <div className="space-y-2.5">
+          <div className="space-y-3">
             {tariffs.map((row, idx) => {
               const numericInput = Number(
                 row.priceInput.replace(/\s+/g, "").replace(",", ".")
@@ -759,10 +806,17 @@ export function EventFieldsEditorForm({
               return (
                 <div
                   key={row.localKey}
-                  className="rounded-[6px] border border-[#262D35] bg-[#0B0E12] p-2.5 space-y-2"
+                  className="rounded-[8px] border p-3 space-y-2.5"
+                  style={{
+                    borderColor: "var(--border-hairline)",
+                    backgroundColor: "var(--bg-surface)",
+                  }}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-semibold text-[#8E95A0]">
+                    <span
+                      className="text-xs font-semibold tabular-nums"
+                      style={{ color: "var(--ink-muted)" }}
+                    >
                       Тариф #{idx + 1}
                     </span>
                     <button
@@ -770,9 +824,9 @@ export function EventFieldsEditorForm({
                       disabled={isSubmitting}
                       onClick={() => handleRemoveTariff(row.localKey)}
                       aria-label={`Удалить тариф #${idx + 1}`}
-                      className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-[#8E95A0] hover:bg-rose-950/30 hover:text-rose-300 transition-colors"
+                      className="ex-btn-ghost ex-focus-ring inline-flex items-center gap-1 px-2 py-0.5 text-xs hover:text-[var(--dot-danger)] cursor-pointer"
                     >
-                      <Trash2 className="h-3 w-3" />
+                      <Trash2 className="h-3 w-3" strokeWidth={1.75} />
                       <span>Удалить</span>
                     </button>
                   </div>
@@ -789,7 +843,7 @@ export function EventFieldsEditorForm({
                           })
                         }
                         placeholder="Название тарифа (напр., Посетитель Стандарт)"
-                        className="h-8 w-full rounded-[5px] border border-[#262D35] bg-[#12161A] px-2 text-xs text-white placeholder:text-[#8E95A0] outline-none focus:border-[#E5C378]"
+                        className="ex-input h-8 w-full px-2.5 text-xs"
                       />
                     </div>
                     <div className="sm:col-span-5">
@@ -802,6 +856,7 @@ export function EventFieldsEditorForm({
                         }
                         options={ROLE_SELECT_OPTIONS}
                         disabled={isSubmitting}
+                        ariaLabel={`Роль участия для тарифа #${idx + 1}`}
                         className="w-full"
                         buttonClassName="w-full h-8 text-xs"
                       />
@@ -821,20 +876,16 @@ export function EventFieldsEditorForm({
                         key={opt.id}
                         type="button"
                         disabled={isSubmitting}
+                        data-active={row.priceMode === opt.id}
                         onClick={() =>
                           handleUpdateTariff(row.localKey, {
                             priceMode: opt.id,
-                            ...(opt.id !== "paid" ? { is_vat_included: true } : {}),
+                            ...(opt.id !== "paid"
+                              ? { is_vat_included: true }
+                              : {}),
                           })
                         }
-                        className={cn(
-                          "rounded-[4px] border px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer",
-                          row.priceMode === opt.id
-                            ? opt.id === "free"
-                              ? "border-[#34D399]/70 bg-[#0E241E] text-[#34D399]"
-                              : "border-[#E5C378] bg-[#261E0F] text-[#E5C378]"
-                            : "border-[#262D35] bg-[#12161A] text-[#8E95A0] hover:text-white"
-                        )}
+                        className="ex-chip-toggle ex-focus-ring px-2.5 py-1 text-xs font-medium cursor-pointer"
                       >
                         {opt.label}
                       </button>
@@ -857,41 +908,33 @@ export function EventFieldsEditorForm({
                               })
                             }
                             placeholder="Стоимость в рублях, напр. 95000"
-                            className="h-8 w-full rounded-[5px] border border-[#262D35] bg-[#12161A] px-2 text-xs text-white tabular-nums placeholder:text-[#8E95A0] [color-scheme:dark] outline-none focus:border-[#E5C378]"
+                            className="ex-input h-8 w-full px-2.5 text-xs tabular-nums"
                           />
                         </div>
-                        <div className="sm:col-span-6 flex items-center gap-1">
+                        <div className="sm:col-span-6 flex items-center gap-1.5">
                           <button
                             type="button"
                             disabled={isSubmitting}
+                            data-active={row.is_vat_included}
                             onClick={() =>
                               handleUpdateTariff(row.localKey, {
                                 is_vat_included: true,
                               })
                             }
-                            className={cn(
-                              "flex-1 h-8 rounded-[5px] border px-2 text-[11px] font-medium transition-colors cursor-pointer",
-                              row.is_vat_included
-                                ? "border-[#34D399]/60 bg-[#0E241E] text-[#34D399]"
-                                : "border-[#262D35] bg-[#12161A] text-[#8E95A0] hover:text-white"
-                            )}
+                            className="ex-chip-toggle ex-focus-ring flex-1 h-8 px-2 text-xs font-medium cursor-pointer"
                           >
                             С НДС
                           </button>
                           <button
                             type="button"
                             disabled={isSubmitting}
+                            data-active={!row.is_vat_included}
                             onClick={() =>
                               handleUpdateTariff(row.localKey, {
                                 is_vat_included: false,
                               })
                             }
-                            className={cn(
-                              "flex-1 h-8 rounded-[5px] border px-2 text-[11px] font-medium transition-colors cursor-pointer",
-                              !row.is_vat_included
-                                ? "border-[#E5C378] bg-[#261E0F] text-[#E5C378]"
-                                : "border-[#262D35] bg-[#12161A] text-[#8E95A0] hover:text-white"
-                            )}
+                            className="ex-chip-toggle ex-focus-ring flex-1 h-8 px-2 text-xs font-medium cursor-pointer"
                           >
                             + НДС 20%
                           </button>
@@ -899,7 +942,10 @@ export function EventFieldsEditorForm({
                       </div>
 
                       {vatPreviewAmount !== null && (
-                        <p className="text-[11px] text-[#E5C378] tabular-nums">
+                        <p
+                          className="text-xs tabular-nums"
+                          style={{ color: "var(--accent)" }}
+                        >
                           Итого с НДС 20%:{" "}
                           <strong className="font-semibold">
                             {formatRub(vatPreviewAmount)}
@@ -920,7 +966,7 @@ export function EventFieldsEditorForm({
                       })
                     }
                     placeholder="Что включено в тариф (доступ на сессии, материалы, нетворкинг, слот доклада)..."
-                    className="w-full rounded-[5px] border border-[#262D35] bg-[#12161A] p-2 text-xs text-white placeholder:text-[#8E95A0] outline-none focus:border-[#E5C378] scrollbar-thin"
+                    className="ex-input w-full p-2 text-xs leading-relaxed scrollbar-thin"
                   />
                 </div>
               );
@@ -929,22 +975,21 @@ export function EventFieldsEditorForm({
         )}
       </div>
 
-      {/* Полный Markdown-регламент */}
+      {/* Полный регламент */}
       <div>
-        <div className="mb-1 flex items-center justify-between gap-2">
+        <div className="mb-1.5 flex items-center justify-between gap-2">
           <label
             htmlFor="event-editor-regulation"
-            className="block text-[11px] font-semibold uppercase tracking-wider text-[#8E95A0]"
+            className="block text-xs font-medium"
+            style={{ color: "var(--ink-secondary)" }}
           >
-            Полный регламент и программа (Markdown)
+            Полный регламент и программа
           </label>
           <span
-            className={cn(
-              "text-[11px] tabular-nums",
-              regulationLength >= 600 ? "text-[#34D399]" : "text-[#8E95A0]"
-            )}
+            className="text-xs tabular-nums"
+            style={{ color: "var(--ink-muted)" }}
           >
-            {regulationLength} / 600+ симв.
+            {regulationLength > 0 ? `${regulationLength} симв.` : ""}
           </span>
         </div>
         <textarea
@@ -955,43 +1000,43 @@ export function EventFieldsEditorForm({
           value={fullRegulation}
           onChange={(e) => setFullRegulation(e.target.value)}
           placeholder="Подробная программа, расписание, требования к спикерам, условия оплаты, отмены и замены участника..."
-          className="w-full rounded-[6px] border border-[#262D35] bg-[#12161A] p-2.5 font-mono text-xs leading-relaxed text-white placeholder:font-sans placeholder:text-[#8E95A0] [color-scheme:dark] outline-none focus:border-[#E5C378] focus:shadow-[0_0_0_1px_rgba(229,195,120,0.25)] transition-colors scrollbar-thin"
+          className="ex-input w-full p-2.5 font-mono text-xs leading-relaxed placeholder:font-sans scrollbar-thin"
         />
       </div>
 
       {/* Кнопки сохранения / отмены */}
-      <div className="flex flex-col-reverse gap-2 border-t border-[#21262F] pt-3 sm:flex-row sm:items-center sm:justify-end">
-        <Button
+      <div
+        className="flex flex-col-reverse gap-2 border-t pt-3.5 sm:flex-row sm:items-center sm:justify-end"
+        style={{ borderColor: "var(--border-hairline)" }}
+      >
+        <button
           type="button"
-          variant="outline"
-          size="sm"
           disabled={isSubmitting}
           onClick={onCancel}
-          className="border-[#262D35] bg-[#161B22] text-xs text-[#D1D5DB] hover:border-[#E5C378] hover:text-white"
+          className="ex-control ex-focus-ring inline-flex h-9 items-center justify-center px-4 text-xs font-medium cursor-pointer disabled:opacity-45"
+          style={{ color: "var(--ink-primary)" }}
         >
           Отмена
-        </Button>
-        <Button
+        </button>
+        <button
           type="submit"
-          variant="monolith"
-          size="sm"
           disabled={isSubmitting}
-          className="text-xs font-semibold px-4"
+          className="ex-btn-cta ex-focus-ring inline-flex h-9 items-center justify-center gap-1.5 px-4 text-xs font-medium cursor-pointer"
         >
           {isSubmitting ? (
             <>
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#E5C378]" />
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
               <span>Сохранение...</span>
             </>
           ) : (
             <>
-              <Check className="h-3.5 w-3.5 text-[#E5C378] monolith-icon" />
+              <Check className="h-3.5 w-3.5" strokeWidth={2} />
               <span>
                 {mode === "edit" ? "Сохранить изменения" : "Создать площадку"}
               </span>
             </>
           )}
-        </Button>
+        </button>
       </div>
     </form>
   );

@@ -61,12 +61,10 @@ class TestEventIngestionAndSchema(unittest.TestCase):
             "full_regulation_markdown": "# Регламент\n\n1. Общие положения\n2. Программа\n3. Аккредитация\n4. Спикеры\n5. Тарифы\n6. Логистика",
             "tariffs": [
                 {
-                    "tariff_name": "Делегат",
+                    "tariff_name": "Посетитель",
                     "participation_role": "delegate",
                     "base_price": 50000.0,
-                    "early_bird_price": 40000.0,
-                    "early_bird_deadline": "2026-10-31",
-                    "is_vat_included": True,
+                    "is_vat_included": False,
                     "included_benefits": "Доступ во все залы и кофе-брейки",
                 }
             ],
@@ -85,8 +83,11 @@ class TestEventIngestionAndSchema(unittest.TestCase):
         self.assertEqual(parsed.start_date, date(2026, 11, 10))
         self.assertIsInstance(parsed.end_date, date)
         self.assertEqual(parsed.end_date, date(2026, 11, 13))
-        self.assertIsInstance(parsed.tariffs[0].early_bird_deadline, date)
-        self.assertEqual(parsed.tariffs[0].early_bird_deadline, date(2026, 10, 31))
+        # Проверка детерминированного пересчета НДС 20% (50 000 * 1.2 = 60 000) и отсутствия Early Bird
+        self.assertEqual(parsed.tariffs[0].base_price, 60000.0)
+        self.assertTrue(parsed.tariffs[0].is_vat_included)
+        self.assertFalse(hasattr(parsed.tariffs[0], "early_bird_price"))
+        self.assertFalse(hasattr(parsed.tariffs[0], "early_bird_deadline"))
 
     def test_03_pydantic_invalid_date_rejection(self):
         """Pydantic отклоняет невалидный формат даты (строку текста вместо YYYY-MM-DD)."""
@@ -159,7 +160,7 @@ class TestEventIngestionAndSchema(unittest.TestCase):
         self.assertIsNone(s3.jina_token)
 
     def test_06_faq_question_normalization(self):
-        """Проверка валидации канонических вопросов FAQ согласно Literal спецификации get_data.md."""
+        """Проверка валидации 4 канонических вопросов FAQ и алиасов (без Early Bird)."""
         faq1 = FAQCacheItem.model_validate({
             "question": "Что входит в рекомендованный тариф?",
             "answer": "В тариф входит посещение всех сессий.",
@@ -168,20 +169,27 @@ class TestEventIngestionAndSchema(unittest.TestCase):
         self.assertEqual(faq1.question, "Что входит в рекомендованный тариф?")
 
         faq2 = FAQCacheItem.model_validate({
-            "question": "Какие условия раннего бронирования и дедлайны?",
-            "answer": "Скидка действует до 31 октября.",
-            "source_quote": "До 31 октября",
+            "question": "Кто аудитория и ключевые участники мероприятия?",
+            "answer": "Руководители девелоперских компаний и архитекторы.",
+            "source_quote": "Руководители девелоперских компаний",
         })
-        self.assertEqual(faq2.question, "Какие условия раннего бронирования и дедлайны?")
+        self.assertEqual(faq2.question, "Кто аудитория и ключевые участники мероприятия?")
 
         faq3 = FAQCacheItem.model_validate({
+            "question": "Какие условия оплаты, отмены и замены участника?",
+            "answer": "Оплата по счёту, замена участника за 3 рабочих дня.",
+            "source_quote": "Оплата по счёту",
+        })
+        self.assertEqual(faq3.question, "Какие условия оплаты, отмены и замены участника?")
+
+        faq4 = FAQCacheItem.model_validate({
             "question": "Формат участия и требования к спикеру",
             "answer": "Доклад 20 минут, презентация 16:9.",
             "source_quote": "Презентация 16:9",
         })
-        self.assertEqual(faq3.question, "Формат участия и требования к спикеру")
+        self.assertEqual(faq4.question, "Формат участия и требования к спикеру")
 
-        # Канонизация сокращенных вопросов из seed_data.json / get_data.md к 3 чипсам витрины
+        # Канонизация сокращенных вопросов к 4 чипсам витрины
         faq_short_1 = FAQCacheItem.model_validate({
             "question": "Что входит в тариф?",
             "answer": "В тариф входит посещение всех сессий.",
@@ -190,27 +198,40 @@ class TestEventIngestionAndSchema(unittest.TestCase):
         self.assertEqual(faq_short_1.question, "Что входит в рекомендованный тариф?")
 
         faq_short_2 = FAQCacheItem.model_validate({
-            "question": "Условия Early Bird",
-            "answer": "Скидка действует до 31 октября.",
-            "source_quote": "До 31 октября",
+            "question": "Аудитория и участники",
+            "answer": "Девелоперы и застройщики.",
+            "source_quote": "Девелоперы и застройщики",
         })
-        self.assertEqual(faq_short_2.question, "Какие условия раннего бронирования и дедлайны?")
+        self.assertEqual(faq_short_2.question, "Кто аудитория и ключевые участники мероприятия?")
 
         faq_short_3 = FAQCacheItem.model_validate({
+            "question": "Оплата, отмена и возврат",
+            "answer": "Безналичный расчёт по договору.",
+            "source_quote": "Безналичный расчёт",
+        })
+        self.assertEqual(faq_short_3.question, "Какие условия оплаты, отмены и замены участника?")
+
+        faq_short_4 = FAQCacheItem.model_validate({
             "question": "Требования к спикеру",
             "answer": "Доклад 20 минут.",
             "source_quote": "Доклад 20 минут",
         })
-        self.assertEqual(faq_short_3.question, "Формат участия и требования к спикеру")
+        self.assertEqual(faq_short_4.question, "Формат участия и требования к спикеру")
 
-        # Неканонический произвольный вопрос отклоняется строгим Literal-валидатором
+        # Устаревшие вопросы Early Bird и неканонические вопросы отклоняются строгим Literal-валидатором
         from pydantic import ValidationError
-        with self.assertRaises(ValidationError):
-            FAQCacheItem.model_validate({
-                "question": "Что входит в пакет «Премиум»?",
-                "answer": "Стенд 6 кв.м и 2 бейджа.",
-                "source_quote": "Стенд 6 кв.м",
-            })
+
+        for bad_q in (
+            "Условия Early Bird",
+            "Какие условия раннего бронирования и дедлайны?",
+            "Что входит в пакет «Премиум»?",
+        ):
+            with self.assertRaises(ValidationError):
+                FAQCacheItem.model_validate({
+                    "question": bad_q,
+                    "answer": "Тест.",
+                    "source_quote": "Тест",
+                })
 
     def test_07_quality_gate_summary_and_city_canonicalization(self):
         """Проверка соблюдения Quality Gate (min_length=250), нормализации города и автокоррекции end_date."""
@@ -264,6 +285,7 @@ class TestEventIngestionAndSchema(unittest.TestCase):
             Client,
             Event,
             EventChunk,
+            EventDocument,
             EventTariff,
             LLMCache,
             Selection,
@@ -281,12 +303,14 @@ class TestEventIngestionAndSchema(unittest.TestCase):
         self.assertTrue(hasattr(Client, "manager"))
         self.assertTrue(hasattr(Client, "selections"))
 
-        # 3. Проверка связей в Event / EventTariff / EventChunk
+        # 3. Проверка связей в Event / EventTariff / EventChunk / EventDocument
         self.assertTrue(hasattr(Event, "tariffs"))
         self.assertTrue(hasattr(Event, "chunks"))
+        self.assertTrue(hasattr(Event, "documents"))
         self.assertTrue(hasattr(Event, "selection_items"))
         self.assertTrue(hasattr(EventTariff, "event"))
         self.assertTrue(hasattr(EventChunk, "event"))
+        self.assertTrue(hasattr(EventDocument, "event"))
 
         # 4. Проверка связей в Selection / SelectionItem / ChatMessage / LLMCache
         self.assertTrue(hasattr(Selection, "client"))
@@ -335,7 +359,7 @@ class TestEventIngestionAndSchema(unittest.TestCase):
         p4 = doc.new_page()
         p4.insert_text(
             (50, 72),
-            "Early Bird discount tariff and sponsor package pricing conditions up to November 15.",
+            "Speaker package pricing: 90 000 RUB and VIP sponsor participation terms for Moscow construction forum.",
         )
         pdf_bytes = doc.tobytes()
         doc.close()
@@ -352,7 +376,7 @@ class TestEventIngestionAndSchema(unittest.TestCase):
             extract_relevant_pdf_text_sync(b"not a pdf file content")
 
     def test_11_chunking_and_catalog_url_filtering(self):
-        """Проверка нарезки длинного регламента на чанки и строгой фильтрации URL карточек 9 площадок."""
+        """Проверка нарезки длинного регламента на чанки и строгой фильтрации URL карточек 5 площадок."""
         from app.services.scraper import (
             CUSTOMER_SOURCES_REGISTRY,
             extract_filtered_card_urls,

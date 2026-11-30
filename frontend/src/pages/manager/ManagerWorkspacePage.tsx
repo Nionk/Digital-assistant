@@ -11,12 +11,15 @@ import {
   usePublicShowcase,
   usePublishSelectionMutation,
 } from "@/api/queries";
-import type { ClientSummaryOut } from "@/api/types";
+import type { ClientQueryExtracted, ClientSummaryOut } from "@/api/types";
 import {
   computeClientFinancialSummary,
+  createDefaultManualProfile,
   useManagerStore,
 } from "@/store/useManagerStore";
+import { useThemeStore } from "@/store/useThemeStore";
 import { copyTextToClipboard } from "@/lib/clipboard";
+import { ROLE_BADGE_LABELS, formatRub } from "@/lib/formatters";
 import { ManagerHeader } from "./ManagerHeader";
 import { NotesAndProfileSection } from "./NotesAndProfileSection";
 import { BundleConstructorSection } from "./BundleConstructorSection";
@@ -27,14 +30,34 @@ import { EventDetailsDrawer } from "./EventDetailsDrawer";
 import { ClientsSelectorDropdown } from "./workspace/ClientsSelectorDropdown";
 import { ClientFormModal } from "./workspace/ClientFormModal";
 import {
-  ActiveClientHeader,
   BundleOnboardingEmptyState,
   PitchWaitingEmptyState,
   WorkspaceEmptyClientState,
   WorkspaceLoadingState,
 } from "./workspace/WorkspaceStates";
 
+/** Синтез читаемой сводки (>= 10 символов) для MatchRequestIn при сборке КП напрямую по параметрам без текста брифа. */
+function buildSyntheticNotesFromProfile(profile: ClientQueryExtracted): string {
+  const parts: string[] = [
+    `Подбор по параметрам: бюджет до ${formatRub(profile.total_budget_max)}`,
+    `${profile.target_events_count} площ.`,
+  ];
+  if (profile.cities.length > 0) {
+    parts.push(`города: ${profile.cities.join(", ")}`);
+  }
+  if (profile.required_roles.length > 0) {
+    parts.push(
+      `роли: ${profile.required_roles.map((r) => ROLE_BADGE_LABELS[r]).join(", ")}`
+    );
+  }
+  if (profile.themes_keywords.length > 0) {
+    parts.push(`темы: ${profile.themes_keywords.join(", ")}`);
+  }
+  return parts.join("; ");
+}
+
 export function ManagerWorkspacePage() {
+  const theme = useThemeStore((s) => s.theme);
   const { data: dashboard, isLoading: isDashboardLoading } =
     useManagerDashboard();
 
@@ -113,7 +136,8 @@ export function ManagerWorkspacePage() {
     (s) => s.hydratePublishedShowcase
   );
 
-  const [isClientsDropdownOpen, setIsClientsDropdownOpen] = React.useState(false);
+  const [isClientsDropdownOpen, setIsClientsDropdownOpen] =
+    React.useState(false);
   const [selectedEventIdForDrawer, setSelectedEventIdForDrawer] =
     React.useState<number | null>(null);
   const [clientModalState, setClientModalState] = React.useState<{
@@ -149,7 +173,6 @@ export function ManagerWorkspacePage() {
     setIsClientsDropdownOpen(false);
   }, []);
 
-  // Автовыбор первого клиента и безопасное переключение при архивации/отсутствии выбранного клиента
   React.useEffect(() => {
     if (isDashboardLoading) return;
     if (clients.length === 0) {
@@ -219,7 +242,10 @@ export function ManagerWorkspacePage() {
   const computedSummary = React.useMemo(
     () =>
       activeClientId !== null
-        ? computeClientFinancialSummary(useManagerStore.getState(), activeClientId)
+        ? computeClientFinancialSummary(
+            useManagerStore.getState(),
+            activeClientId
+          )
         : null,
     [
       activeClientId,
@@ -231,7 +257,6 @@ export function ManagerWorkspacePage() {
     ]
   );
 
-  // Токен опубликованной витрины (из текущей сессии или из БД)
   const activeMagicToken = activeClient
     ? activePublishedInfo?.magicToken || activeClient.magic_token
     : null;
@@ -240,7 +265,6 @@ export function ManagerWorkspacePage() {
     ? `/s/${activeMagicToken}`
     : null;
 
-  // Однократная гидратация selectionId, сумм и позиций для опубликованной витрины (переживает F5 без лишнего поллинга /public/s)
   const { data: hydratedShowcase } = usePublicShowcase(activeMagicToken, 0);
 
   React.useEffect(() => {
@@ -252,7 +276,11 @@ export function ManagerWorkspacePage() {
     ) {
       return;
     }
-    hydratePublishedShowcase(activeClient.id, activeMagicToken, hydratedShowcase);
+    hydratePublishedShowcase(
+      activeClient.id,
+      activeMagicToken,
+      hydratedShowcase
+    );
   }, [
     activeClient,
     activeMagicToken,
@@ -308,7 +336,9 @@ export function ManagerWorkspacePage() {
   const handleRunInitialMatch = async () => {
     if (!activeClient) return;
     if (currentNotes.trim().length < 10) {
-      toast.error("Введите более подробный конспект встречи (минимум 10 символов)");
+      toast.error(
+        "Введите более подробный конспект встречи (минимум 10 символов)"
+      );
       return;
     }
     try {
@@ -322,57 +352,82 @@ export function ManagerWorkspacePage() {
       hydrateMatchResponse(activeClient.id, res);
       if (!res.primary_bundle && res.alternative_items.length === 0) {
         toast.warning(
-          "По заданным критериям не найдено подходящих мероприятий с известной стоимостью в базе знаний агентства."
+          "По заданным критериям не найдено подходящих мероприятий с известной стоимостью."
         );
       } else {
         const primaryCount = res.primary_bundle?.items.length ?? 0;
         const altCount = res.alternative_items.length;
         toast.success(
           primaryCount > 0
-            ? `Сформирован оптимальный пакет (${primaryCount} площ.)${altCount > 0 ? ` и ${altCount} доп. предложений` : ""}. Календарь сверен без пересечений.`
+            ? `Сформирован оптимальный пакет (${primaryCount} площ.)${altCount > 0 ? ` и ${altCount} доп. предложений` : ""}. Календарь сверен.`
             : `Найдено дополнительных предложений: ${altCount}.`
         );
       }
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Не удалось выполнить подбор мероприятий"
+        err instanceof Error
+          ? err.message
+          : "Не удалось выполнить подбор мероприятий"
       );
     }
   };
 
-  const handleRematchWithOverride = async () => {
-    if (!activeClient || !activeEditableProfile) return;
+  const handleRematchWithOverride = async (
+    profileOverride?: ClientQueryExtracted
+  ) => {
+    if (!activeClient) return;
+    const profileToUse =
+      profileOverride ?? activeEditableProfile ?? createDefaultManualProfile();
+
     if (
-      activeEditableProfile.total_budget_max !== null &&
-      activeEditableProfile.total_budget_max <= 0
+      !Number.isFinite(profileToUse.total_budget_max) ||
+      profileToUse.total_budget_max <= 0
     ) {
       toast.error("Максимальный бюджет должен быть больше нуля");
       return;
     }
     if (
-      activeEditableProfile.date_from &&
-      activeEditableProfile.date_to &&
-      activeEditableProfile.date_to < activeEditableProfile.date_from
+      profileToUse.date_from &&
+      profileToUse.date_to &&
+      profileToUse.date_to < profileToUse.date_from
     ) {
       toast.error("Дата окончания периода не может быть раньше даты начала");
       return;
     }
+
+    const syntheticSummary = buildSyntheticNotesFromProfile(profileToUse);
+    const resolvedNotes =
+      currentNotes.trim().length >= 10
+        ? currentNotes.trim()
+        : activeClient.raw_manager_notes.trim().length >= 10
+          ? activeClient.raw_manager_notes.trim()
+          : syntheticSummary;
+
+    const normalizedProfile: ClientQueryExtracted = {
+      ...profileToUse,
+      semantic_search_query:
+        profileToUse.semantic_search_query.trim() || syntheticSummary,
+    };
+
     try {
       const res = await matchMutation.mutateAsync({
         clientId: activeClient.id,
         payload: {
-          raw_manager_notes:
-            currentNotes.trim().length >= 10
-              ? currentNotes
-              : activeClient.raw_manager_notes,
-          override_profile: activeEditableProfile,
+          raw_manager_notes: resolvedNotes,
+          override_profile: normalizedProfile,
         },
       });
       hydrateMatchResponse(activeClient.id, res);
-      toast.success("Пакет пересобран по обновлённым параметрам");
+      if (!res.primary_bundle && res.alternative_items.length === 0) {
+        toast.warning(
+          "По выбранным параметрам площадки не найдены — смягчите бюджет, даты или города."
+        );
+      } else {
+        toast.success("Пакет подобран по заданным параметрам");
+      }
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Ошибка при пересборке пакета"
+        err instanceof Error ? err.message : "Ошибка при подборе пакета"
       );
     }
   };
@@ -399,20 +454,22 @@ export function ManagerWorkspacePage() {
       });
       setPitchText(activeClient.id, res.generated_pitch_text);
       if (res.used_llm) {
-        toast.success("Сопроводительное письмо обновлено с помощью ИИ");
+        toast.success("Обращение к клиенту обновлено с помощью ИИ");
       } else {
         toast.info(
-          "ИИ-шлюз временно недоступен — применён резервный шаблон с актуальными цифрами"
+          "Сервис генерации временно недоступен — подставлен базовый шаблон"
         );
       }
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Не удалось обновить письмо"
+        err instanceof Error ? err.message : "Не удалось обновить обращение"
       );
     }
   };
 
-  const handleCopyShowcaseLink = async (relativeUrl: string): Promise<boolean> => {
+  const handleCopyShowcaseLink = async (
+    relativeUrl: string
+  ): Promise<boolean> => {
     const fullUrl = `${window.location.origin}${relativeUrl}`;
     return copyTextToClipboard(fullUrl, {
       successMessage: "Персональная ссылка скопирована в буфер обмена",
@@ -445,7 +502,7 @@ export function ManagerWorkspacePage() {
       const fullUrl = `${window.location.origin}${res.public_showcase_url}`;
       const copied = await copyTextToClipboard(fullUrl, {
         successMessage:
-          "Персональная витрина клиента опубликована! Ссылка скопирована в буфер обмена.",
+          "Персональная витрина опубликована! Ссылка скопирована в буфер обмена.",
         errorMessage:
           "Витрина опубликована, но скопировать ссылку автоматически не удалось.",
       });
@@ -460,25 +517,32 @@ export function ManagerWorkspacePage() {
   };
 
   return (
-    <div className="flex h-screen overflow-hidden flex-col bg-[#0B0E12] text-[#F3F4F6]">
-      {/* Верхняя панель (67px) */}
+    <div
+      data-theme={theme}
+      className="flex h-screen flex-col overflow-hidden"
+      style={{
+        backgroundColor: "var(--bg-canvas)",
+        color: "var(--ink-primary)",
+      }}
+    >
+      {/* Единая sticky-шапка кабинета менеджера */}
       <ManagerHeader
         workspaceMode={workspaceMode}
         onModeChange={setWorkspaceMode}
       />
 
       {workspaceMode === "catalog" ? (
-        <main className="flex-1 min-h-0 overflow-y-auto scrollbar-thin">
+        <main className="flex-1 min-h-0 overflow-y-auto scrollbar-thin ex-scroll-stable">
           <EventsCatalogView />
         </main>
       ) : (
         <div className="relative flex flex-1 min-h-0 overflow-hidden">
-          {/* Основная рабочая область менеджера на всю ширину */}
-          <main className="flex-1 min-h-0 overflow-y-auto p-4 lg:p-5 scrollbar-thin">
-            <div className="mx-auto max-w-[1440px] space-y-4">
-              {/* Верхняя строка под хедером: кнопка «Список клиентов» строго под логотипом */}
+          <main className="flex-1 min-h-0 overflow-y-auto px-4 py-5 sm:px-6 scrollbar-thin ex-scroll-stable">
+            <div className="mx-auto max-w-[1400px] space-y-4">
+              {/* Единая строка активного клиента */}
               <ClientsSelectorDropdown
                 clients={clients}
+                activeClient={activeClient}
                 selectedClientId={selectedClientId}
                 clientSearchQuery={clientSearchQuery}
                 clientStatusFilter={clientStatusFilter}
@@ -493,7 +557,11 @@ export function ManagerWorkspacePage() {
                   selectClient(client.id, client.raw_manager_notes)
                 }
                 onCreateClient={() =>
-                  setClientModalState({ isOpen: true, mode: "create", client: null })
+                  setClientModalState({
+                    isOpen: true,
+                    mode: "create",
+                    client: null,
+                  })
                 }
                 onEditClient={(client) =>
                   setClientModalState({ isOpen: true, mode: "edit", client })
@@ -507,7 +575,11 @@ export function ManagerWorkspacePage() {
                   hasClients={clients.length > 0}
                   onOpenClientsDropdown={handleToggleClientsDropdown}
                   onCreateClient={() =>
-                    setClientModalState({ isOpen: true, mode: "create", client: null })
+                    setClientModalState({
+                      isOpen: true,
+                      mode: "create",
+                      client: null,
+                    })
                   }
                 />
               ) : (
@@ -515,130 +587,119 @@ export function ManagerWorkspacePage() {
                   key={activeClient.id}
                   initial={{ opacity: 0, y: 4 }}
                   animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                  transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
                   className="space-y-4"
                 >
-                    {/* Компактная шапка активного клиента (без иконки здания, разделение названия и контакта) */}
-                    <ActiveClientHeader
-                      companyName={activeClient.company_name}
-                      contactPerson={activeClient.contact_person}
-                      onEditClient={() =>
-                        setClientModalState({
-                          isOpen: true,
-                          mode: "edit",
-                          client: activeClient,
-                        })
-                      }
+                  {/* Умный компактный монитор опубликованной витрины (Вариант A) */}
+                  {activeMagicToken && (
+                    <PublishedShowcaseMonitor
+                      selectionId={activeSelectionId}
+                      magicToken={activeMagicToken}
+                      publishedSummary={activePublishedSummary}
+                      showcaseItems={hydratedShowcase?.items}
+                      onCopyLink={handleCopyShowcaseLink}
                     />
+                  )}
 
-                    {/* Живой мониторинг опубликованной витрины (если у клиента уже выпущена ссылка) */}
-                    {activeMagicToken && (
-                      <PublishedShowcaseMonitor
-                        selectionId={activeSelectionId}
-                        magicToken={activeMagicToken}
-                        publishedSummary={activePublishedSummary}
-                        showcaseItems={hydratedShowcase?.items}
-                        onCopyLink={handleCopyShowcaseLink}
+                  {/* Сетка 8/4 */}
+                  <div className="grid grid-cols-1 gap-5 xl:grid-cols-12 items-start">
+                    <div className="space-y-5 xl:col-span-8">
+                      <NotesAndProfileSection
+                        notes={currentNotes}
+                        onNotesChange={(val) =>
+                          setClientNotes(activeClient.id, val)
+                        }
+                        isCollapsed={isNotesCollapsed}
+                        onToggleCollapsed={setNotesCollapsed}
+                        isMatching={matchMutation.isPending}
+                        hasMatchResult={Boolean(activeMatchResult)}
+                        editableProfile={activeEditableProfile}
+                        onUpdateProfile={(updater) =>
+                          updateEditableProfile(activeClient.id, updater)
+                        }
+                        onRunInitialMatch={handleRunInitialMatch}
+                        onRematchWithOverride={handleRematchWithOverride}
                       />
-                    )}
 
-                    {/* Асимметричная двухколоночная сетка без вертикальной простыни */}
-                    <div className="grid grid-cols-1 gap-4 xl:grid-cols-12 items-start">
-                      {/* Левая/Центральная колонка конструктора (7 из 12 = ~58-60%) */}
-                      <div className="space-y-4 xl:col-span-8">
-                        <NotesAndProfileSection
-                          notes={currentNotes}
-                          onNotesChange={(val) =>
-                            setClientNotes(activeClient.id, val)
-                          }
-                          isCollapsed={isNotesCollapsed}
-                          onToggleCollapsed={setNotesCollapsed}
-                          isMatching={matchMutation.isPending}
-                          hasMatchResult={Boolean(activeMatchResult)}
-                          editableProfile={activeEditableProfile}
-                          onUpdateProfile={(updater) =>
-                            updateEditableProfile(activeClient.id, updater)
-                          }
-                          onRunInitialMatch={handleRunInitialMatch}
-                          onRematchWithOverride={handleRematchWithOverride}
-                        />
-
-                        {activeMatchResult && computedSummary ? (
-                          <motion.div
-                            key={`bundle-section-${activeMatchResult.selection_id}`}
-                            initial={{ opacity: 0, y: 6 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            transition={{ duration: 0.2, ease: "easeOut" }}
+                      {activeMatchResult && computedSummary ? (
+                        <motion.div
+                          key={`bundle-section-${activeMatchResult.selection_id}`}
+                          initial={{ opacity: 0, y: 5 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{
+                            duration: 0.2,
+                            ease: [0.22, 1, 0.36, 1],
+                          }}
+                        >
+                          <BundleConstructorSection
+                            primaryBundle={activeMatchResult.primary_bundle}
+                            summary={computedSummary}
+                            onToggleEventIncluded={(evId) =>
+                              toggleEventIncluded(activeClient.id, evId)
+                            }
+                            onChangeEventTariff={(evId, tarId) =>
+                              changeEventTariff(activeClient.id, evId, tarId)
+                            }
+                            onUpdateEventRationale={(evId, text) =>
+                              updateEventRationale(activeClient.id, evId, text)
+                            }
+                            onOpenEventDetails={(evId) =>
+                              setSelectedEventIdForDrawer(evId)
+                            }
+                          />
+                        </motion.div>
+                      ) : (
+                        !matchMutation.isPending &&
+                        (needsWorkspaceSync && isWorkspaceFetching ? (
+                          <div
+                            key="bundle-hydrating"
+                            className="ex-sheet flex h-40 items-center justify-center text-xs"
+                            style={{ color: "var(--ink-muted)" }}
                           >
-                            <BundleConstructorSection
-                              primaryBundle={activeMatchResult.primary_bundle}
-                              summary={computedSummary}
-                              onToggleEventIncluded={(evId) =>
-                                toggleEventIncluded(activeClient.id, evId)
-                              }
-                              onChangeEventTariff={(evId, tarId) =>
-                                changeEventTariff(activeClient.id, evId, tarId)
-                              }
-                              onUpdateEventRationale={(evId, text) =>
-                                updateEventRationale(activeClient.id, evId, text)
-                              }
-                              onOpenEventDetails={(evId) =>
-                                setSelectedEventIdForDrawer(evId)
-                              }
-                            />
-                          </motion.div>
+                            Загрузка сохранённой подборки клиента…
+                          </div>
                         ) : (
-                          !matchMutation.isPending &&
-                          (needsWorkspaceSync && isWorkspaceFetching ? (
-                            <div
-                              key="bundle-hydrating"
-                              className="flex h-40 items-center justify-center rounded-[12px] border border-[#262D35] bg-[#161B22] text-xs text-[#8E95A0]"
-                            >
-                              Загрузка сохранённой подборки клиента...
-                            </div>
-                          ) : (
-                            <BundleOnboardingEmptyState key="bundle-empty" />
-                          ))
-                        )}
-                      </div>
-
-                      {/* Правая закрепленная колонка итога и публикации (4 из 12 = ~33-38%, sticky) */}
-                      <div className="xl:col-span-4">
-                        {activeMatchResult && computedSummary ? (
-                          <motion.div
-                            key={`pitch-panel-${activeMatchResult.selection_id}`}
-                            initial={{ opacity: 0, y: 6 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            transition={{ duration: 0.2, ease: "easeOut" }}
-                          >
-                            <FinancialAndPitchPanel
-                              companyName={activeClient.company_name}
-                              summary={computedSummary}
-                              pitchText={activePitchText}
-                              onPitchChange={(text) =>
-                                setPitchText(activeClient.id, text)
-                              }
-                              onGeneratePitch={handleGeneratePitch}
-                              isGeneratingPitch={
-                                generatePitchMutation.isPending
-                              }
-                              onPublish={handlePublishSelection}
-                              isPublishing={publishMutation.isPending}
-                              publishedUrl={activePublishedUrl}
-                              onCopyLink={handleCopyShowcaseLink}
-                            />
-                          </motion.div>
-                        ) : (
-                          <PitchWaitingEmptyState key="pitch-empty" />
-                        )}
-                      </div>
+                          <BundleOnboardingEmptyState key="bundle-empty" />
+                        ))
+                      )}
                     </div>
-                  </motion.div>
+
+                    <div className="xl:col-span-4">
+                      {activeMatchResult && computedSummary ? (
+                        <motion.div
+                          key={`pitch-panel-${activeMatchResult.selection_id}`}
+                          initial={{ opacity: 0, y: 5 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{
+                            duration: 0.2,
+                            ease: [0.22, 1, 0.36, 1],
+                          }}
+                        >
+                          <FinancialAndPitchPanel
+                            companyName={activeClient.company_name}
+                            summary={computedSummary}
+                            pitchText={activePitchText}
+                            onPitchChange={(text) =>
+                              setPitchText(activeClient.id, text)
+                            }
+                            onGeneratePitch={handleGeneratePitch}
+                            isGeneratingPitch={generatePitchMutation.isPending}
+                            onPublish={handlePublishSelection}
+                            isPublishing={publishMutation.isPending}
+                            publishedUrl={activePublishedUrl}
+                            onCopyLink={handleCopyShowcaseLink}
+                          />
+                        </motion.div>
+                      ) : (
+                        <PitchWaitingEmptyState key="pitch-empty" />
+                      )}
+                    </div>
+                  </div>
+                </motion.div>
               )}
             </div>
           </main>
 
-          {/* Выдвижная шторка детального просмотра площадки прямо из конструктора пакета */}
           <EventDetailsDrawer
             event={selectedCatalogEventForDrawer}
             eventId={selectedEventIdForDrawer}

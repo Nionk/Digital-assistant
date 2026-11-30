@@ -45,13 +45,15 @@ class TestD04DatabaseSeed(unittest.IsolatedAsyncioTestCase):
             self.assertTrue({1, 2, 3}.issubset(client_ids), "Клиенты с ID 1, 2, 3 обязаны присутствовать")
 
     async def test_02_events_count_and_embeddings(self):
-        """Проверка наличия 15 событий с 1024-мерными L2-нормализованными эмбеддингами."""
+        """Проверка наличия 17 событий с 1024-мерными L2-нормализованными эмбеддингами и статусами готовности."""
         async with async_session_maker() as s:
-            stmt = select(Event).where(Event.is_active == True)
+            stmt = select(Event)
             res = await s.execute(stmt)
             events = res.scalars().all()
 
-            self.assertGreaterEqual(len(events), 15, "В базе должно быть не менее 15 активных мероприятий из seed_data.json")
+            self.assertGreaterEqual(len(events), 17, "В базе должно быть не менее 17 мероприятий из seed_data.json")
+            ready_events = [e for e in events if e.data_status == "ready" and e.is_active]
+            self.assertGreaterEqual(len(ready_events), 14, "Должно быть не менее 14 активных ready-мероприятий с ценами")
 
             for e in events:
                 self.assertIsNotNone(e.summary_embedding, f"Событие {e.id} '{e.canonical_title}' должно иметь эмбеддинг")
@@ -82,13 +84,16 @@ class TestD04DatabaseSeed(unittest.IsolatedAsyncioTestCase):
 
     async def test_03_tariffs_structure_and_pricing_diversity(self):
         """
-        Проверка тарифной сетки:
-        - Всего 43 тарифа
+        Проверка тарифной сетки v2 (без Early Bird):
+        - Всего >= 43 тарифа
         - Наличие платных тарифов (base_price > 0)
         - Наличие тарифов 'По запросу' (base_price is None)
         - Наличие бесплатных тарифов (base_price == 0.0)
-        - Наличие скидок Early Bird
+        - У всех ready-событий есть хотя бы один тариф с известной ценой
         """
+        self.assertFalse(hasattr(EventTariff, "early_bird_price"))
+        self.assertFalse(hasattr(EventTariff, "early_bird_deadline"))
+
         async with async_session_maker() as s:
             stmt = select(EventTariff)
             res = await s.execute(stmt)
@@ -99,20 +104,19 @@ class TestD04DatabaseSeed(unittest.IsolatedAsyncioTestCase):
             paid_tariffs = [t for t in tariffs if t.base_price is not None and t.base_price > 0]
             free_tariffs = [t for t in tariffs if t.base_price == 0.0]
             on_request_tariffs = [t for t in tariffs if t.base_price is None]
-            early_bird_tariffs = [
-                t for t in tariffs
-                if t.early_bird_price is not None and t.early_bird_deadline is not None
-            ]
 
             self.assertGreater(len(paid_tariffs), 0, "Должны быть стандартные платные тарифы")
             self.assertGreaterEqual(len(free_tariffs), 1, "Должны присутствовать бесплатные тарифы (base_price = 0.0)")
             self.assertGreaterEqual(len(on_request_tariffs), 1, "Должны присутствовать тарифы 'По запросу' (base_price = NULL)")
-            self.assertGreaterEqual(len(early_bird_tariffs), 1, "Должны присутствовать тарифы со скидкой Early Bird")
 
-            # Проверка Early Bird скидки: early_bird_price < base_price
-            for eb in early_bird_tariffs:
-                self.assertIsNotNone(eb.base_price)
-                self.assertLess(eb.early_bird_price, eb.base_price, "Льготная цена Early Bird должна быть меньше базовой")
+            priced_event_ids = {t.event_id for t in tariffs if t.base_price is not None}
+            ready_res = await s.execute(select(Event).where(Event.data_status == "ready"))
+            for ready_ev in ready_res.scalars().all():
+                self.assertIn(
+                    ready_ev.id,
+                    priced_event_ids,
+                    f"Ready-событие ID={ready_ev.id} обязано иметь хотя бы один тариф с известной ценой",
+                )
 
     async def test_04_llm_cache_integrity(self):
         """Проверка таблицы llm_cache: SHA-256 ключи, привязка к event_id, валидный JSON."""

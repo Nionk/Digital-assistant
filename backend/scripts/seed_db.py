@@ -17,6 +17,7 @@ from app.core.database import async_session_maker
 from app.models.models import Client, Event, EventTariff, LLMCache, User
 from app.schemas.event_ingestion import EventIngestionSchema
 from app.services.ai_client import get_embeddings_batch
+from app.services.scraper.ingestion import evaluate_event_completeness
 
 
 def hash_password(password: str) -> str:
@@ -245,7 +246,20 @@ async def seed_events(session: AsyncSession) -> list[Event]:
         event = res.scalar_one_or_none()
 
         missing_fields = item.get("missing_or_needed_data", {}).get("missing_fields", [])
-        warnings = e_schema.missing_data_warnings or missing_fields
+        raw_extra_warnings = e_schema.missing_data_warnings or missing_fields
+        source_urls = e_raw.get("source_urls", [])
+        data_status, warnings, _, _ = evaluate_event_completeness(
+            summary=e_schema.summary,
+            regulation_md=e_schema.full_regulation_markdown,
+            tariffs=e_schema.tariffs,
+            is_online=e_schema.is_online,
+            city=e_schema.city,
+            venue=e_schema.venue,
+            themes=e_schema.themes,
+            source_urls=source_urls,
+            extra_warnings=raw_extra_warnings,
+        )
+        is_active = data_status == "ready"
 
         if event is None:
             event = Event(
@@ -260,15 +274,18 @@ async def seed_events(session: AsyncSession) -> list[Event]:
                 summary=e_schema.summary,
                 full_regulation_markdown=e_schema.full_regulation_markdown,
                 themes=e_schema.themes,
-                source_urls=e_raw.get("source_urls", []),
-                data_status="ready",
+                source_urls=source_urls,
+                data_status=data_status,
                 missing_data_warnings=warnings,
                 summary_embedding=embeddings[i],
-                is_active=True,
+                is_active=is_active,
             )
             session.add(event)
             await session.flush()
-            print(f"[OK] Создано мероприятие: ID={event.id}, '{event.canonical_title}' (онлайн={event.is_online}, город={event.city})")
+            print(
+                f"[OK] Создано мероприятие: ID={event.id}, '{event.canonical_title}' "
+                f"(онлайн={event.is_online}, город={event.city}, статус={event.data_status})"
+            )
         else:
             event.normalized_title = e_raw.get("normalized_title") or e_schema.canonical_title.lower().strip()
             event.event_format = e_schema.event_format
@@ -280,13 +297,13 @@ async def seed_events(session: AsyncSession) -> list[Event]:
             event.summary = e_schema.summary
             event.full_regulation_markdown = e_schema.full_regulation_markdown
             event.themes = e_schema.themes
-            event.source_urls = e_raw.get("source_urls", [])
-            event.data_status = "ready"
+            event.source_urls = source_urls
+            event.data_status = data_status
             event.missing_data_warnings = warnings
             event.summary_embedding = embeddings[i]
-            event.is_active = True
+            event.is_active = is_active
             await session.flush()
-            print(f"[EXISTS] Мероприятие синхронизировано: ID={event.id}, '{event.canonical_title}'")
+            print(f"[EXISTS] Мероприятие синхронизировано: ID={event.id}, '{event.canonical_title}' (статус={event.data_status})")
 
         seeded_events.append(event)
 
@@ -308,8 +325,6 @@ async def seed_events(session: AsyncSession) -> list[Event]:
                     tariff_name=t_data.tariff_name,
                     participation_role=t_data.participation_role,
                     base_price=t_data.base_price,
-                    early_bird_price=t_data.early_bird_price,
-                    early_bird_deadline=t_data.early_bird_deadline,
                     is_vat_included=t_data.is_vat_included,
                     included_benefits=t_data.included_benefits,
                 )
@@ -318,8 +333,6 @@ async def seed_events(session: AsyncSession) -> list[Event]:
                 tariff.tariff_name = t_data.tariff_name
                 tariff.participation_role = t_data.participation_role
                 tariff.base_price = t_data.base_price
-                tariff.early_bird_price = t_data.early_bird_price
-                tariff.early_bird_deadline = t_data.early_bird_deadline
                 tariff.is_vat_included = t_data.is_vat_included
                 tariff.included_benefits = t_data.included_benefits
             created_tariffs.append(tariff)
@@ -368,12 +381,17 @@ async def seed_events(session: AsyncSession) -> list[Event]:
         # 3.2. Общие вопросы по мероприятию (только на tid = 0, без тарифно-зависимых и отказных ответов)
         for faq in e_schema.faq_cache:
             q_clean = faq.question.strip().lower()
-            if "тариф" in q_clean or "early bird" in q_clean or "ранн" in q_clean:
+            if any(kw in q_clean for kw in ("что входит", "входит в тариф", "рекомендованный тариф")):
                 continue
 
             ans_lower = (faq.answer or "").strip().lower()
             quote_lower = (faq.source_quote or "").strip().lower()
-            if not ans_lower or not quote_lower or any(m in ans_lower or m in quote_lower for m in refusal_markers):
+            if (
+                not ans_lower
+                or not quote_lower
+                or "уточняется" in ans_lower
+                or any(m in ans_lower or m in quote_lower for m in refusal_markers)
+            ):
                 continue
 
             cache_payload = json.dumps({
@@ -386,6 +404,10 @@ async def seed_events(session: AsyncSession) -> list[Event]:
             questions_to_hash = {q_clean}
             if "спикер" in q_clean:
                 questions_to_hash.update({"формат участия и требования к спикеру", "требования к спикеру"})
+            elif "аудитор" in q_clean:
+                questions_to_hash.add("аудитория и участники")
+            elif "оплат" in q_clean or "отмен" in q_clean:
+                questions_to_hash.add("оплата, отмена и возврат")
 
             for q_str in questions_to_hash:
                 if not q_str:
@@ -411,7 +433,7 @@ async def sync_database_sequences(session: AsyncSession):
     Синхронизирует последовательности (sequence) автоинкремента после вставки явных ID.
     Предотвращает UniqueViolationError при последующих автоматических INSERT без явного id.
     """
-    for table in ("users", "clients", "events", "event_tariffs", "selections"):
+    for table in ("users", "clients", "events", "event_tariffs", "event_documents", "selections"):
         try:
             await session.execute(
                 text(f"SELECT setval(pg_get_serial_sequence('{table}', 'id'), COALESCE((SELECT MAX(id) FROM {table}), 1), true);")

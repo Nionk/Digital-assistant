@@ -14,7 +14,7 @@ export const FORMAT_OPTIONS = [
 export const DATA_STATUS_OPTIONS = [
   { value: "all", label: "Все статусы" },
   { value: "ready", label: "Готовы к КП" },
-  { value: "needs_enrichment", label: "Требуют обогащения" },
+  { value: "needs_enrichment", label: "Нужны данные" },
 ];
 
 export const ROLE_FILTER_OPTIONS: {
@@ -33,12 +33,6 @@ export const CATALOG_ROLE_LABELS: Record<ParticipationRole, string> = {
   sponsor: "Стенд",
 };
 
-export const CATALOG_ROLE_PILL_CLASSES: Record<ParticipationRole, string> = {
-  speaker: "border-[#7C5A20]/70 bg-[#261E0F] text-[#E5C378]",
-  delegate: "border-[#2A3B52] bg-[#131C28] text-[#93C5FD]",
-  sponsor: "border-[#4C2840] bg-[#21131D] text-[#F9A8D4]",
-};
-
 const CANONICAL_ROLE_ORDER: ParticipationRole[] = [
   "speaker",
   "delegate",
@@ -48,8 +42,8 @@ const CANONICAL_ROLE_ORDER: ParticipationRole[] = [
 export const SORT_OPTIONS = [
   { value: "date_asc", label: "Ближайшие по дате" },
   { value: "date_desc", label: "Поздние по дате" },
-  { value: "price_asc", label: "Сначала доступные (по цене)" },
-  { value: "price_desc", label: "Сначала премиальные (по цене)" },
+  { value: "price_asc", label: "Сначала дешевле" },
+  { value: "price_desc", label: "Сначала дороже" },
   { value: "missing_desc", label: "Больше незаполненных полей" },
   { value: "missing_asc", label: "Сначала заполненные" },
 ];

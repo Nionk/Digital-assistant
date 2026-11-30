@@ -326,9 +326,8 @@ def test_rag_grounding_rejects_punctuation_only_quotes():
 
 def test_upload_event_material_url_and_http_errors(client):
     """Некорректный URL возвращает 400, а сбой загрузки внешнего сайта — 502."""
-    import httpx
-
     import app.api.manager as manager_module
+    import httpx
     from app.core.security import get_current_manager
 
     mock_mgr = User(
@@ -404,7 +403,6 @@ def test_telegram_masks_bot_token_in_error_logs(caplog):
     import logging
 
     import httpx
-
     from app.services.telegram import HttpTelegramTransport
 
     secret_token = "123456:ABC-SECRET-BOT-TOKEN"
@@ -646,21 +644,17 @@ def test_fallback_pitch_without_themes_has_no_tautology():
     )
     tariff = TariffOptionOut(
         tariff_id=10,
-        tariff_name="Делегат",
+        tariff_name="Посетитель",
         participation_role="delegate",
-        actual_price=50000.0,
-        base_price=50000.0,
+        price=50000.0,
     )
     cand = ScoredEventCandidate(
-        event=ev, rrf_score=0.5, all_tariffs=[tariff], priced_tariffs=[tariff], on_request_tariffs=[]
+        event=ev, rrf_score=0.5, all_tariffs=[tariff], priced_tariffs=[tariff]
     )
     combo = EvaluatedCombo(
         candidates=(cand,),
         chosen_tariffs=(tariff,),
-        total_actual_price=50000.0,
-        total_base_price=50000.0,
-        total_savings=0.0,
-        earliest_deadline=None,
+        total_price=50000.0,
         combo_score=0.5,
         is_over_budget_tolerance=False,
         matched_speaker_count=0,
@@ -711,17 +705,13 @@ def test_generate_selection_pitch_endpoint_success_fallback_validation_and_idor(
         tariff_name="Спикер сессии",
         participation_role="speaker",
         base_price=200000.0,
-        early_bird_price=150000.0,
-        early_bird_deadline=today + datetime.timedelta(days=5),
     )
     tar2 = EventTariff(
         id=1002,
         event_id=102,
-        tariff_name="Делегат",
+        tariff_name="Посетитель",
         participation_role="delegate",
         base_price=80000.0,
-        early_bird_price=None,
-        early_bird_deadline=None,
     )
     tar_other_event = EventTariff(
         id=1999,
@@ -832,7 +822,7 @@ def test_generate_selection_pitch_endpoint_success_fallback_validation_and_idor(
 
     async def fake_create(**kwargs):
         captured_messages.append(kwargs["messages"])
-        return SimpleNamespace(generated_pitch_text="Живое письмо для ГК Пионер на 230 000 ₽.")
+        return SimpleNamespace(generated_pitch_text="Живое письмо для ГК Пионер на 280 000 ₽.")
 
     mock_llm_client = MagicMock()
     mock_llm_client.chat.completions.create = AsyncMock(side_effect=fake_create)
@@ -858,14 +848,14 @@ def test_generate_selection_pitch_endpoint_success_fallback_validation_and_idor(
     body_ok = res_ok.json()
     assert body_ok["selection_id"] == 50
     assert body_ok["used_llm"] is True
-    assert body_ok["generated_pitch_text"] == "Живое письмо для ГК Пионер на 230 000 ₽."
-    assert owned_selection.generated_pitch_text == "Живое письмо для ГК Пионер на 230 000 ₽."
+    assert body_ok["generated_pitch_text"] == "Живое письмо для ГК Пионер на 280 000 ₽."
+    assert owned_selection.generated_pitch_text == "Живое письмо для ГК Пионер на 280 000 ₽."
     assert mock_session.commit.await_count == 1
-    # Проверяем, что LLM получила точные Python-цифры: 150000 + 80000 = 230000, базовая 280000, экономия 50000
+    # Проверяем, что LLM получила точные Python-цифры: 200000 + 80000 = 280000
     user_msg = captured_messages[0][1]["content"]
-    assert "230000" in user_msg
     assert "280000" in user_msg
-    assert "50000" in user_msg
+    assert "200000" in user_msg
+    assert "80000" in user_msg
 
     # 2. Безопасный откат на build_fallback_pitch при сбое LLM (used_llm=False)
     failing_llm_client = MagicMock()
@@ -889,7 +879,7 @@ def test_generate_selection_pitch_endpoint_success_fallback_validation_and_idor(
     body_fb = res_fb.json()
     assert body_fb["used_llm"] is False
     assert "ГК Пионер" in body_fb["generated_pitch_text"]
-    assert "230 000 ₽" in body_fb["generated_pitch_text"]
+    assert "280 000 ₽" in body_fb["generated_pitch_text"]
 
     # 3. Неверная связка (event_id, tariff_id) -> 400
     res_bad_pair = client.post(

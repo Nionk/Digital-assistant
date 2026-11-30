@@ -31,8 +31,10 @@ from app.services.scraper.monitoring import (
     _should_skip_url,
     _url_lookup_key,
 )
+from tests.test_d08_d09_d10 import is_postgres_online
 
 
+@unittest.skipUnless(is_postgres_online(), "Требуется запущенный контейнер PostgreSQL")
 class ArchiveHashPreDedupTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
         self.created_event_ids: list[int] = []

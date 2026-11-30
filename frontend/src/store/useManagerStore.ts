@@ -149,6 +149,24 @@ function omitClientKey<T>(
   return next;
 }
 
+export function createDefaultManualProfile(): ClientQueryExtracted {
+  return {
+    cities: [],
+    include_online: true,
+    date_from: null,
+    date_to: null,
+    total_budget_max: 300_000,
+    target_events_count: 3,
+    preferred_formats: [],
+    required_roles: ["delegate"],
+    min_speaker_events: 0,
+    themes_keywords: [],
+    semantic_search_query: "отраслевые деловые мероприятия",
+    budget_is_assumed: false,
+    profile_source: "manual",
+  };
+}
+
 function buildFallbackProfileFromWorkspace(
   workspace: ClientWorkspaceOut
 ): ClientQueryExtracted {
@@ -487,8 +505,9 @@ export const useManagerStore = create<ManagerState>()(
 
       updateEditableProfile: (clientId, updater) =>
         set((state) => {
-          const current = state.editableProfileByClient[clientId];
-          if (!current) return state;
+          const current =
+            state.editableProfileByClient[clientId] ??
+            createDefaultManualProfile();
           return {
             editableProfileByClient: {
               ...state.editableProfileByClient,

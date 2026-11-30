@@ -73,6 +73,19 @@ const EXACT_KEY_LABELS: Record<string, string> = {
   dossier_truncated_before_llm:
     "Исходный документ был сокращён при обработке — требуется проверка полноты",
   pdf_scanned_pages_not_recognized: "Часть страниц PDF-скана не распознана",
+
+  // Системные коды краулера (crawler.py)
+  pdf_download_failed: "Не удалось скачать PDF-документ с сайта организатора",
+  official_site_unreachable:
+    "Официальный сайт организатора не открылся при проверке",
+  official_subpage_unreachable:
+    "Часть разделов официального сайта не открылась при проверке",
+  official_site_redirected_to_blocked_domain:
+    "Ссылка сайта организатора ведёт на недоступный или сторонний домен",
+  vision_ocr_not_configured:
+    "Распознавание отсканированных PDF не настроено на сервере",
+  vision_ocr_budget_exhausted:
+    "Скан PDF не распознан из-за лимита автоматической обработки",
 };
 
 const PREFIX_SHORT_LABELS: Record<string, string> = {
