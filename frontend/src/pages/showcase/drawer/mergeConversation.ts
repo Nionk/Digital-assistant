@@ -32,9 +32,37 @@ interface ServerTurn {
   clientMsgId: number;
   questionText: string;
   createdAtLabel: string;
+  createdAtMs: number;
   needsManagerAttention: boolean;
   aiAnswerText: string | null;
   managerReplies: ManagerReplyEntry[];
+}
+
+function parseChatTimestampMs(raw: string | null | undefined): number {
+  if (!raw) return 0;
+  const normalized =
+    raw.includes(" ") && !raw.includes("T") ? raw.replace(" ", "T") : raw;
+  const ms = Date.parse(normalized);
+  return Number.isNaN(ms) ? 0 : ms;
+}
+
+function parseLegacyLocalTimeMs(createdAt: string, isLoading: boolean): number {
+  const match = /^(\d{2}):(\d{2})$/.exec((createdAt || "").trim());
+  if (!match) return isLoading ? Date.now() : 0;
+  const now = new Date();
+  const candidate = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate(),
+    Number(match[1]),
+    Number(match[2]),
+    0,
+    0
+  );
+  if (candidate.getTime() > now.getTime() + 60_000) {
+    candidate.setDate(candidate.getDate() - 1);
+  }
+  return candidate.getTime();
 }
 
 /** Форматирует время сообщения чата в локальный формат HH:MM. */
@@ -88,6 +116,7 @@ export function buildMergedConversation(
         clientMsgId: msg.id,
         questionText: msg.message_text,
         createdAtLabel: formatChatTime(msg.created_at),
+        createdAtMs: parseChatTimestampMs(msg.created_at),
         needsManagerAttention: Boolean(msg.needs_manager_attention),
         aiAnswerText: null,
         managerReplies: [],
@@ -128,7 +157,7 @@ export function buildMergedConversation(
   }
 
   const usedLocalIndices = new Set<number>();
-  const items: MergedConversationItem[] = [];
+  const sortableItems: Array<{ sortMs: number; item: MergedConversationItem }> = [];
 
   for (const turn of serverTurns) {
     const normServerQ = turn.questionText.trim().toLowerCase();
@@ -162,44 +191,55 @@ export function buildMergedConversation(
             (turn.needsManagerAttention && turn.aiAnswerText === null)
         );
 
-    items.push({
-      key: `srv-${turn.clientMsgId}`,
-      exchangeId,
-      questionText: turn.questionText,
-      createdAtLabel: matchedLocal?.createdAt || turn.createdAtLabel,
-      answerText,
-      sourceQuote,
-      isAnswerFound,
-      needsManagerAttention: !hasManagerReply && turn.needsManagerAttention,
-      managerReplies: turn.managerReplies,
-      isLoading: Boolean(matchedLocal?.isLoading),
-      error: matchedLocal?.error ?? null,
-      isEscalating:
-        Boolean(matchedLocal?.isEscalating) ||
-        escalatingExchangeId === exchangeId,
-      isEscalated,
+    sortableItems.push({
+      sortMs: turn.createdAtMs || matchedLocal?.createdAtMs || 0,
+      item: {
+        key: `srv-${turn.clientMsgId}`,
+        exchangeId,
+        questionText: turn.questionText,
+        createdAtLabel: matchedLocal?.createdAt || turn.createdAtLabel,
+        answerText,
+        sourceQuote,
+        isAnswerFound,
+        needsManagerAttention: !hasManagerReply && turn.needsManagerAttention,
+        managerReplies: turn.managerReplies,
+        isLoading: Boolean(matchedLocal?.isLoading),
+        error: matchedLocal?.error ?? null,
+        isEscalating:
+          Boolean(matchedLocal?.isEscalating) ||
+          escalatingExchangeId === exchangeId,
+        isEscalated,
+      },
     });
   }
 
   for (let i = 0; i < localExchanges.length; i++) {
     if (usedLocalIndices.has(i)) continue;
     const ex = localExchanges[i];
-    items.push({
-      key: `loc-${ex.id}`,
-      exchangeId: ex.id,
-      questionText: ex.questionText,
-      createdAtLabel: ex.createdAt,
-      answerText: ex.response?.answer_text ?? null,
-      sourceQuote: ex.response?.source_quote ?? null,
-      isAnswerFound: ex.response ? ex.response.is_answer_found : false,
-      needsManagerAttention: false,
-      managerReplies: [],
-      isLoading: ex.isLoading,
-      error: ex.error,
-      isEscalating: ex.isEscalating || escalatingExchangeId === ex.id,
-      isEscalated: Boolean(ex.isEscalated),
+    sortableItems.push({
+      sortMs:
+        ex.createdAtMs ?? parseLegacyLocalTimeMs(ex.createdAt, ex.isLoading),
+      item: {
+        key: `loc-${ex.id}`,
+        exchangeId: ex.id,
+        questionText: ex.questionText,
+        createdAtLabel: ex.createdAt,
+        answerText: ex.response?.answer_text ?? null,
+        sourceQuote: ex.response?.source_quote ?? null,
+        isAnswerFound: ex.response ? ex.response.is_answer_found : false,
+        needsManagerAttention: false,
+        managerReplies: [],
+        isLoading: ex.isLoading,
+        error: ex.error,
+        isEscalating: ex.isEscalating || escalatingExchangeId === ex.id,
+        isEscalated: Boolean(ex.isEscalated),
+      },
     });
   }
 
-  return { items, orphanManagerReplies };
+  sortableItems.sort((a, b) => a.sortMs - b.sortMs);
+  return {
+    items: sortableItems.map((entry) => entry.item),
+    orphanManagerReplies,
+  };
 }

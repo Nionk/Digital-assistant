@@ -12,6 +12,7 @@ export interface RegulationChatExchange {
   isLoading: boolean;
   error: string | null;
   createdAt: string;
+  createdAtMs?: number;
   isEscalated?: boolean;
   isEscalating?: boolean;
 }
@@ -160,6 +161,7 @@ export const useShowcaseStore = create<ShowcaseState>()(
                   hour: "2-digit",
                   minute: "2-digit",
                 }),
+                createdAtMs: Date.now(),
               },
             ],
           };
