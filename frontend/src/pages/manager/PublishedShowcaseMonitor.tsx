@@ -40,7 +40,6 @@ interface PublishedShowcaseMonitorProps {
   magicToken: string;
   publishedSummary?: {
     totalPrice: number;
-    totalSavings: number;
     totalEventsCount?: number;
   } | null;
   showcaseItems?: ShowcaseEventItemOut[];
@@ -242,7 +241,7 @@ export function PublishedShowcaseMonitor({
         city: item.city,
         startDate: item.start_date,
         endDate: item.end_date,
-        actualPrice: item.actual_price,
+        price: item.price,
         reaction: live ? live.reaction : item.client_reaction,
         comment: live ? live.comment : item.client_comment,
       };
@@ -255,7 +254,7 @@ export function PublishedShowcaseMonitor({
       city: null,
       startDate: null,
       endDate: null,
-      actualPrice: null,
+      price: null,
       reaction: r.reaction,
       comment: r.comment,
     }));
@@ -271,7 +270,6 @@ export function PublishedShowcaseMonitor({
     ? showcaseItems!.length
     : (publishedSummary?.totalEventsCount ?? displayCards.length);
   const totalPrice = publishedSummary?.totalPrice ?? null;
-  const totalSavings = publishedSummary?.totalSavings ?? 0;
 
   return (
     <section className="rounded-[12px] border border-[#262D35] bg-[#161B22] p-4 shadow-sm">
@@ -294,15 +292,6 @@ export function PublishedShowcaseMonitor({
                   {" "}
                   · Взносы:{" "}
                   <strong className="text-white">{formatRub(totalPrice)}</strong>
-                </>
-              )}
-              {totalSavings > 0 && (
-                <>
-                  {" "}
-                  · Выгода по спецтарифам:{" "}
-                  <strong className="text-[#34D399]">
-                    {formatRub(totalSavings)}
-                  </strong>
                 </>
               )}
             </p>
@@ -421,7 +410,7 @@ export function PublishedShowcaseMonitor({
                       {item.isOnline ? "Онлайн" : item.city || "Россия"} ·{" "}
                       {formatDateRange(item.startDate, item.endDate)} ·{" "}
                       <strong className="text-[#D1D5DB] tabular-nums">
-                        {formatRub(item.actualPrice)}
+                        {formatRub(item.price)}
                       </strong>
                     </p>
                   )}

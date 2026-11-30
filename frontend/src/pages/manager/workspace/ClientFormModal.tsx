@@ -262,7 +262,7 @@ export function ClientFormModal({
                     value={rawNotes}
                     disabled={isBusy}
                     onChange={(e) => setRawNotes(e.target.value)}
-                    placeholder="Задачи участия, города, бюджет, желаемые роли (спикер/делегат/стенд)..."
+                    placeholder="Задачи участия, города, бюджет, желаемые роли (спикер/посетитель/стенд)..."
                     className="w-full rounded-[6px] border border-[#262D35] bg-[#12161A] p-2.5 text-xs leading-relaxed text-white placeholder:text-[#8E95A0] [color-scheme:dark] outline-none focus:border-[#E5C378] focus:shadow-[0_0_0_1px_rgba(229,195,120,0.25)] transition-colors scrollbar-thin"
                   />
                 </div>

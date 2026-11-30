@@ -56,11 +56,6 @@ export function ManagerWorkspacePage() {
       ? s.editableProfileByClient[s.selectedClientId]
       : undefined
   );
-  const activeVariantGroup = useManagerStore((s) =>
-    s.selectedClientId !== null
-      ? (s.selectedVariantGroupByClient[s.selectedClientId] ?? 1)
-      : 1
-  );
   const activeIncludedEvents = useManagerStore((s) =>
     s.selectedClientId !== null
       ? s.includedEventsByClient[s.selectedClientId]
@@ -109,7 +104,6 @@ export function ManagerWorkspacePage() {
     (s) => s.hydrateServerWorkspace
   );
   const updateEditableProfile = useManagerStore((s) => s.updateEditableProfile);
-  const selectVariantGroup = useManagerStore((s) => s.selectVariantGroup);
   const toggleEventIncluded = useManagerStore((s) => s.toggleEventIncluded);
   const changeEventTariff = useManagerStore((s) => s.changeEventTariff);
   const updateEventRationale = useManagerStore((s) => s.updateEventRationale);
@@ -137,7 +131,6 @@ export function ManagerWorkspacePage() {
   const generatePitchMutation = useGenerateSelectionPitchMutation();
 
   const clients = dashboard?.clients || [];
-  const burningDeadlines = dashboard?.burning_deadlines || [];
 
   const selectedCatalogEventForDrawer = React.useMemo(() => {
     if (selectedEventIdForDrawer === null || !catalogData?.events) return null;
@@ -231,7 +224,6 @@ export function ManagerWorkspacePage() {
     [
       activeClientId,
       activeMatchResult,
-      activeVariantGroup,
       activeIncludedEvents,
       activeSelectedTariffs,
       activeCustomRationales,
@@ -256,8 +248,7 @@ export function ManagerWorkspacePage() {
     if (
       activePublishedInfo?.magicToken === activeMagicToken &&
       activePublishedInfo.selectionId === hydratedShowcase.selection_id &&
-      activePublishedInfo.totalPrice === hydratedShowcase.total_actual_price &&
-      activePublishedInfo.totalSavings === hydratedShowcase.total_savings
+      activePublishedInfo.totalPrice === hydratedShowcase.total_price
     ) {
       return;
     }
@@ -292,16 +283,13 @@ export function ManagerWorkspacePage() {
     if (activePublishedInfo?.magicToken === activeMagicToken) {
       return {
         totalPrice:
-          hydratedShowcase?.total_actual_price ?? activePublishedInfo.totalPrice,
-        totalSavings:
-          hydratedShowcase?.total_savings ?? activePublishedInfo.totalSavings,
+          hydratedShowcase?.total_price ?? activePublishedInfo.totalPrice,
         totalEventsCount: hydratedShowcase?.items.length,
       };
     }
     if (hydratedShowcase) {
       return {
-        totalPrice: hydratedShowcase.total_actual_price,
-        totalSavings: hydratedShowcase.total_savings,
+        totalPrice: hydratedShowcase.total_price,
         totalEventsCount: hydratedShowcase.items.length,
       };
     }
@@ -332,13 +320,17 @@ export function ManagerWorkspacePage() {
         },
       });
       hydrateMatchResponse(activeClient.id, res);
-      if (res.bundle_variants.length === 0 && res.bonus_on_request_items.length === 0) {
+      if (!res.primary_bundle && res.alternative_items.length === 0) {
         toast.warning(
-          "По заданным критериям не найдено подходящих мероприятий в базе знаний агентства."
+          "По заданным критериям не найдено подходящих мероприятий с известной стоимостью в базе знаний агентства."
         );
       } else {
+        const primaryCount = res.primary_bundle?.items.length ?? 0;
+        const altCount = res.alternative_items.length;
         toast.success(
-          `Сформировано вариантов: ${res.bundle_variants.length}. Календарь сверен без пересечений.`
+          primaryCount > 0
+            ? `Сформирован оптимальный пакет (${primaryCount} площ.)${altCount > 0 ? ` и ${altCount} доп. предложений` : ""}. Календарь сверен без пересечений.`
+            : `Найдено дополнительных предложений: ${altCount}.`
         );
       }
     } catch (err) {
@@ -377,17 +369,12 @@ export function ManagerWorkspacePage() {
         },
       });
       hydrateMatchResponse(activeClient.id, res);
-      toast.success("Пакеты пересобраны по обновленным параметрам");
+      toast.success("Пакет пересобран по обновлённым параметрам");
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Ошибка при пересборке пакетов"
+        err instanceof Error ? err.message : "Ошибка при пересборке пакета"
       );
     }
-  };
-
-  const handleSelectVariantGroup = (group: number) => {
-    if (!activeClient) return;
-    selectVariantGroup(activeClient.id, group);
   };
 
   const handleGeneratePitch = async () => {
@@ -443,7 +430,6 @@ export function ManagerWorkspacePage() {
       const res = await publishMutation.mutateAsync({
         selectionId: activeMatchResult.selection_id,
         payload: {
-          selected_bundle_group: activeVariantGroup,
           final_items: computedSummary.finalItemsPayload,
           final_pitch_text: activePitchText,
         },
@@ -454,7 +440,6 @@ export function ManagerWorkspacePage() {
         magicToken: res.magic_token,
         publicUrl: res.public_showcase_url,
         totalPrice: res.total_package_price,
-        totalSavings: res.total_package_savings,
       });
 
       const fullUrl = `${window.location.origin}${res.public_showcase_url}`;
@@ -480,7 +465,6 @@ export function ManagerWorkspacePage() {
       <ManagerHeader
         workspaceMode={workspaceMode}
         onModeChange={setWorkspaceMode}
-        burningDeadlines={burningDeadlines}
       />
 
       {workspaceMode === "catalog" ? (
@@ -587,9 +571,7 @@ export function ManagerWorkspacePage() {
                             transition={{ duration: 0.2, ease: "easeOut" }}
                           >
                             <BundleConstructorSection
-                              variants={activeMatchResult.bundle_variants}
-                              selectedVariantGroup={activeVariantGroup}
-                              onSelectVariantGroup={handleSelectVariantGroup}
+                              primaryBundle={activeMatchResult.primary_bundle}
                               summary={computedSummary}
                               onToggleEventIncluded={(evId) =>
                                 toggleEventIncluded(activeClient.id, evId)
@@ -659,7 +641,8 @@ export function ManagerWorkspacePage() {
           {/* Выдвижная шторка детального просмотра площадки прямо из конструктора пакета */}
           <EventDetailsDrawer
             event={selectedCatalogEventForDrawer}
-            isOpen={Boolean(selectedCatalogEventForDrawer)}
+            eventId={selectedEventIdForDrawer}
+            isOpen={selectedEventIdForDrawer !== null}
             onClose={() => setSelectedEventIdForDrawer(null)}
           />
         </div>

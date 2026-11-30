@@ -12,12 +12,11 @@ import * as React from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import type { ComputedFinancialSummary } from "@/store/useManagerStore";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import {
   GoldShimmerBar,
   RotatingStatusText,
 } from "@/components/ui/ai-shimmer-bar";
-import { formatDateShort, formatRub } from "@/lib/formatters";
+import { formatRub } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 
 interface FinancialAndPitchPanelProps {
@@ -78,12 +77,7 @@ export function FinancialAndPitchPanel({
 
   const budgetRatioPct =
     summary.budgetMax > 0
-      ? Math.min(100, Math.round((summary.totalActualPrice / summary.budgetMax) * 100))
-      : 0;
-
-  const savingsPct =
-    summary.totalBasePrice > 0 && summary.totalSavings > 0
-      ? Math.round((summary.totalSavings / summary.totalBasePrice) * 100)
+      ? Math.min(100, Math.round((summary.totalPrice / summary.budgetMax) * 100))
       : 0;
 
   const handleCopy = async (url: string) => {
@@ -126,47 +120,21 @@ export function FinancialAndPitchPanel({
             <span className="text-xs text-[#8E95A0]">
               Организационные взносы площадок:
             </span>
-            {summary.totalSavings > 0 && (
-              <span className="text-xs text-[#8E95A0] line-through tabular-nums">
-                {formatRub(summary.totalBasePrice)}
-              </span>
-            )}
           </div>
 
           <div className="mt-1 flex items-baseline justify-between gap-2 tabular-nums">
             <span className="text-2xl font-bold tracking-tight text-white">
-              {formatRub(summary.totalActualPrice)}
+              {formatRub(summary.totalPrice)}
             </span>
-            {summary.hasOnRequestIncluded && (
-              <span className="text-[11px] font-medium text-[#2DD4BF]">
-                + спецпроект по запросу
+            {summary.freeIncludedCount > 0 && (
+              <span className="text-[11px] font-medium text-[#34D399]">
+                {summary.freeIncludedCount === summary.includedRows.length
+                  ? "Все площадки бесплатные"
+                  : `включая ${summary.freeIncludedCount} беспл.`}
               </span>
             )}
           </div>
         </div>
-
-        {/* Выгода Early Bird / спецтарифы */}
-        {summary.totalSavings > 0 && (
-          <div className="mt-3 rounded-[8px] border border-[#1E5241] bg-[#0E241E]/90 p-2.5">
-            <div className="flex items-center justify-between tabular-nums">
-              <span className="font-serif italic text-xs font-semibold text-[#D1D5DB]">
-                Выгода по спецтарифам:
-              </span>
-              <Badge variant="ebEmerald" asSlanted={false} className="text-[11px]">
-                −{formatRub(summary.totalSavings)}{" "}
-                {savingsPct > 0 ? `(${savingsPct}%)` : ""}
-              </Badge>
-            </div>
-            {summary.earliestDeadline && (
-              <p className="mt-1 text-[11px] text-[#8E95A0] tabular-nums">
-                Фиксация льготных условий при бронировании до{" "}
-                <strong className="text-white">
-                  {formatDateShort(summary.earliestDeadline)}
-                </strong>
-              </p>
-            )}
-          </div>
-        )}
 
         {/* Контроль лимита бюджета клиента */}
         {summary.budgetMax > 0 && (
@@ -192,7 +160,7 @@ export function FinancialAndPitchPanel({
                   {summary.isWithinTolerance10Pct
                     ? "Превышение бюджета в пределах допустимых +10% (требует согласования с клиентом)"
                     : `Пакет превышает ориентир бюджета на ${formatRub(
-                      summary.totalActualPrice - summary.budgetMax
+                      summary.totalPrice - summary.budgetMax
                     )}`}
                 </span>
               </div>
