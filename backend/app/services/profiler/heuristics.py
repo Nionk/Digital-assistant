@@ -206,12 +206,12 @@ _NUMERAL_VALUES: dict[str, float] = {
 }
 
 
-def _get_scale_multiplier(w: str) -> float | None:
+def _get_scale_multiplier(w: str, *, allow_short_m: bool = False) -> float | None:
     """Возвращает числовой множитель разряда (тысячи, миллионы, миллиарды, сленг)."""
     clean = re.sub(r"[\s.,]+", "", w.strip().lower())
     if clean.startswith(("тысяч", "косар", "тыс")) or clean in ("к", "k", "тр"):
         return 1_000.0
-    if clean.startswith(("миллион", "млн")):
+    if clean.startswith(("миллион", "млн")) or (allow_short_m and clean in ("м", "m")):
         return 1_000_000.0
     if clean.startswith(("миллиард", "млрд")):
         return 1_000_000_000.0
@@ -230,7 +230,7 @@ def _apply_numeral_word(
     has_numeral: bool,
 ) -> tuple[float, float, bool, bool]:
     """Обрабатывает одно слово при разборе числительного прописью."""
-    scale = _get_scale_multiplier(w) if w not in ("к", "k") else None
+    scale = _get_scale_multiplier(w) if w not in ("к", "k", "м", "m", "тр") else None
     if scale is not None:
         if not has_numeral and current == 0.0:
             if w.startswith(("миллион", "млн", "миллиард", "млрд", "тысяч", "косар")):
@@ -267,46 +267,195 @@ def _parse_numeral_phrase(text: str) -> float | None:
     return total if (has_numeral and total >= 10_000.0) else None
 
 
-def _extract_budget_heuristic(low: str) -> float | None:
-    """
-    Универсальное извлечение бюджета: диапазоны, суммы с множителями (млн, тыс, к),
-    числительные прописью и прямые числа. Возвращает None, если бюджет не назван явно.
-    """
-    # 1. Диапазоны ("от 300 до 500 тыс", "1-2 млн") -> берется верхний потолок
-    m_range = re.search(
-        r"(\d+(?:[.,]\d+)?)\s*(?:[-–—]|до)\s*(\d+(?:[.,]\d+)?)\s*(млн|миллион[а-яё]*|тыс[а-яё.]*|т\.?\s*р\.?|к\b|косар[а-яё]*)",
-        low,
-    )
-    if m_range:
-        scale = _get_scale_multiplier(m_range.group(3)) or 1.0
-        return float(m_range.group(2).replace(",", ".")) * scale
+_NON_BUDGET_TAIL_RE = re.compile(
+    r"^\s*(?:человек|чел\b|участник|гост|посетител|делегат|подписчик|сотрудник|"
+    r"кв\.?\s*м|м²|метр|тонн|км\b|шт\b)"
+)
+_NON_BUDGET_PREFIX_RE = re.compile(
+    r"(?:оборот[а-яё]*|выручк[а-яё]*|штат[а-яё]*|численност[а-яё]*|аудитори[а-яё]*|посещаемост[а-яё]*)"
+    r"(?:\s+компани[а-яё]*)?\s*(?:около\s+|до\s+|от\s+|более\s+|свыше\s+)?$"
+)
+_REVISION_PREFIX_RE = re.compile(
+    r"(?:утверд[а-яё]*|поднял[а-яё]*|повыс[а-яё]*|повыш[а-яё]*|увелич[а-яё]*|"
+    r"урезал[а-яё]*|сократ[а-яё]*|сниз[а-яё]*|уменьш[а-яё]*|пересмотр[а-яё]*|"
+    r"согласова[а-яё]*|скорректир[а-яё]*|остановил[а-яё]*\s+на|вырос[а-яё]*|"
+    r"итогов[а-яё]*|в\s+итоге|финальн[а-яё]*|окончательн[а-яё]*)"
+    r"[^.!?\n]{0,30}$"
+)
+_SHORT_M_MONEY_MARKER_RE = re.compile(
+    r"(?:бюджет[а-яё]*|лимит[а-яё]*|сумм[а-яё]*|потолок|смет[а-яё]*|выдел[а-яё]*|"
+    r"залож[а-яё]*|утверд[а-яё]*|согласова[а-яё]*|поднял[а-яё]*|урезал[а-яё]*|"
+    r"потрат[а-яё]*|\bдо\b)[^.!?\n]{0,35}$"
+)
+_PER_EVENT_SUFFIX_RE = re.compile(
+    r"^\s*(?:₽|руб[а-яё.]*|р\.?(?![а-яёa-z]))?\s*"
+    r"(?:(?:на|за)\s+(?:кажд[а-яё]+|одн[а-яё]+|1)(?:\s+из\s+(?:(\d+)|([а-яё]+)))?"
+    r"(?:\s+(?:мероприят[а-яё]*|площадк[а-яё]*|событ[а-яё]*|форум[а-яё]*|конференц[а-яё]*|встреч[а-яё]*|выезд[а-яё]*|ивент[а-яё]*|сесси[а-яё]*))?"
+    r"|(?:на|за)\s+(?:мероприятие|площадку|событие|форум|конференцию|встречу|выезд|ивент|сессию)\b)"
+)
+_PER_EVENT_PREFIX_RE = re.compile(r"\bпо\s+$")
+_TOTAL_SERIES_SUFFIX_RE = re.compile(r"^\s*(?:₽|руб[а-яё.]*|р\.?(?![а-яёa-z]))?\s*(?:всего|итого|на\s+вс[её]|за\s+вс[её])\b")
+_GENITIVE_COUNT_MAP: dict[str, int] = {
+    "одного": 1, "одной": 1, "двух": 2, "трех": 3, "трёх": 3,
+    "четырех": 4, "четырёх": 4, "пяти": 5, "шести": 6,
+    "семи": 7, "восьми": 8, "девяти": 9, "десяти": 10,
+}
+_MONEY_SIGNAL_RE = re.compile(
+    r"₽|\b(?:руб[а-яё.]*|бюджет[а-яё]*|лимит[а-яё]*|смет[а-яё]*|денег|деньг[а-яё]*|"
+    r"финанс[а-яё]*|потрат[а-яё]*|тыс[а-яё.]*|т\.?\s*р\.?|тр\b|млн[а-яё.]*|миллион[а-яё]*|"
+    r"полмиллион[а-яё]*|косар[а-яё]*|стоимост[а-яё]*|прайс[а-яё]*|сумм[а-яё]*|"
+    r"оплат[а-яё]*|взнос[а-яё]*|бесплатн[а-яё]*)\b|\d+\s*(?:[кk]\b|р\.?(?![а-яёa-z]))"
+)
 
-    # 2. Суммы с множителями разряда ("1.5 млн", "350к", "6 млн рублей", "800 тыс", "400 к", "250 т. р.")
-    for m_scale in re.finditer(
-        r"(\d+(?:[.,]\d+)?)\s*(млн|миллион[а-яё]*|тыс[а-яё.]*|т\.?\s*р\.?|к\b|косар[а-яё]*)",
+
+def _has_money_signal(low: str) -> bool:
+    """Проверяет наличие явных денежных или бюджетных маркеров в тексте заметки."""
+    return bool(_MONEY_SIGNAL_RE.search(low))
+
+
+def _spans_overlap(start: int, end: int, spans: list[tuple[int, int]]) -> bool:
+    return any(not (end <= s or start >= e) for s, e in spans)
+
+
+def _apply_per_event_multiplier(
+    low: str,
+    start: int,
+    end: int,
+    amount: float,
+    target_count: int | None,
+) -> float:
+    """Пересчитывает бюджет 'на 1 мероприятие / на каждое' в общий бюджет на серию."""
+    prefix = low[max(0, start - 20) : start]
+    suffix = low[end : min(len(low), end + 60)]
+    if _TOTAL_SERIES_SUFFIX_RE.match(suffix):
+        return amount
+
+    m_per = _PER_EVENT_SUFFIX_RE.match(suffix)
+    is_per_prefix = bool(_PER_EVENT_PREFIX_RE.search(prefix))
+    if not m_per and not is_per_prefix:
+        return amount
+
+    explicit_k: int | None = None
+    if m_per:
+        if m_per.group(1):
+            explicit_k = int(m_per.group(1))
+        elif m_per.group(2):
+            explicit_k = _GENITIVE_COUNT_MAP.get(m_per.group(2).lower())
+
+    count = explicit_k if explicit_k is not None else (
+        target_count if target_count is not None else _extract_target_count_heuristic(low)
+    )
+    count = max(1, min(10, count))
+    return round(amount * count, 2)
+
+
+def _extract_budget_mentions(
+    low: str,
+    target_count: int | None = None,
+) -> list[tuple[int, int, float, bool]]:
+    """
+    Собирает все непересекающиеся бюджетные выражения в тексте заметки:
+    список кортежей (start, end, amount_rub, is_revised).
+    """
+    mentions: list[tuple[int, int, float, bool]] = []
+    used_spans: list[tuple[int, int]] = []
+
+    def _register(start: int, end: int, base_amount: float) -> None:
+        if base_amount <= 0 or _spans_overlap(start, end, used_spans):
+            return
+        prefix_ctx = low[max(0, start - 50) : start]
+        if _NON_BUDGET_PREFIX_RE.search(prefix_ctx):
+            return
+        total_amount = _apply_per_event_multiplier(low, start, end, base_amount, target_count)
+        is_revised = bool(_REVISION_PREFIX_RE.search(prefix_ctx))
+        mentions.append((start, end, total_amount, is_revised))
+        used_spans.append((start, end))
+
+    # 1. Диапазоны ("от 300 до 500 тыс", "1-2 млн", "300-500к", "200–400 т.р.") -> верхний потолок
+    for m_range in re.finditer(
+        r"(\d+(?:[.,]\d+)?)\s*(?:[-–—]|до)\s*(\d+(?:[.,]\d+)?)\s*"
+        r"(млн\.?|миллион[а-яё]*|тыс[а-яё.]*|т\.?\s*р\.?|тр\b|к\b|k\b|косар[а-яё]*)",
         low,
     ):
-        tail = low[m_scale.end() : m_scale.end() + 20]
-        if re.match(r"\s*(?:человек|чел\b|участник|гост|посетител|делегат|подписчик|сотрудник)", tail):
+        tail = low[m_range.end() : m_range.end() + 25]
+        if _NON_BUDGET_TAIL_RE.match(tail):
+            continue
+        scale = _get_scale_multiplier(m_range.group(3)) or 1.0
+        _register(m_range.start(), m_range.end(), float(m_range.group(2).replace(",", ".")) * scale)
+
+    # 2. Суммы с множителями разряда ("1.5 млн", "350к", "350k", "800 тыс", "250 т.р.", "250 тр")
+    for m_scale in re.finditer(
+        r"(\d+(?:[.,]\d+)?)\s*"
+        r"(млн\.?|миллион[а-яё]*|тыс[а-яё.]*|т\.?\s*р\.?|тр\b|к\b|k\b|косар[а-яё]*)",
+        low,
+    ):
+        if _spans_overlap(m_scale.start(), m_scale.end(), used_spans):
+            continue
+        tail = low[m_scale.end() : m_scale.end() + 25]
+        if _NON_BUDGET_TAIL_RE.match(tail):
             continue
         scale = _get_scale_multiplier(m_scale.group(2)) or 1.0
-        return float(m_scale.group(1).replace(",", ".")) * scale
+        _register(m_scale.start(), m_scale.end(), float(m_scale.group(1).replace(",", ".")) * scale)
 
-    # 3. Числительные прописью ("до пяти миллионов", "три с половиной миллиона руб", "миллион двести тысяч")
-    parsed_phrase = _parse_numeral_phrase(low)
-    if parsed_phrase is not None:
-        return parsed_phrase
+    # 2б. Сокращение 'м' / 'm' (миллионы) — ТОЛЬКО рядом с денежными маркерами и не м²/метры
+    for m_short_m in re.finditer(
+        r"(?<!\d)(\d+(?:[.,]\d+)?)\s*([мm])(?![а-яёa-z²2])",
+        low,
+    ):
+        if _spans_overlap(m_short_m.start(), m_short_m.end(), used_spans):
+            continue
+        prefix_ctx = low[max(0, m_short_m.start() - 45) : m_short_m.start()]
+        tail = low[m_short_m.end() : m_short_m.end() + 20]
+        if _NON_BUDGET_TAIL_RE.match(tail) or re.match(r"^\s*(?:кв|²|2\b)", tail):
+            continue
+        if not _SHORT_M_MONEY_MARKER_RE.search(prefix_ctx):
+            continue
+        _register(
+            m_short_m.start(),
+            m_short_m.end(),
+            float(m_short_m.group(1).replace(",", ".")) * 1_000_000.0,
+        )
 
-    # 4. Прямые суммы цифрами с пробелами или слитные ("180 000 рублей", "250000 руб")
-    raw_nums = re.findall(r"\b\d{1,3}(?:[\s\u00a0]\d{3})+\b|\b\d{5,8}\b", low)
-    for rn in raw_nums:
-        val = float(re.sub(r"[\s\u00a0]", "", rn))
+    # 3. Прямые суммы цифрами с пробелами или слитные ("500 000р", "500000₽", "180 000 рублей", "250000 руб")
+    for m_raw in re.finditer(
+        r"(?<!\d)(\d{1,3}(?:[\s\u00a0]\d{3})+|\d{5,8})(?=\s*(?:₽|руб[а-яё.]*|р\.?(?![а-яёa-z]))|(?![\dа-яёa-z]))",
+        low,
+    ):
+        if _spans_overlap(m_raw.start(), m_raw.end(), used_spans):
+            continue
+        tail = low[m_raw.end() : m_raw.end() + 25]
+        if _NON_BUDGET_TAIL_RE.match(tail):
+            continue
+        val = float(re.sub(r"[\s\u00a0]", "", m_raw.group(1)))
         if 2020 <= val <= 2040:
             continue
-        if val >= 10000:
-            return val
+        if val >= 10_000:
+            _register(m_raw.start(), m_raw.end(), val)
 
-    return None
+    # 4. Числительные прописью ("до пяти миллионов", "три с половиной миллиона руб", "миллион двести тысяч")
+    if not mentions:
+        parsed_phrase = _parse_numeral_phrase(low)
+        if parsed_phrase is not None:
+            mentions.append((0, len(low), parsed_phrase, False))
+
+    mentions.sort(key=lambda item: item[0])
+    return mentions
+
+
+def _extract_budget_heuristic(low: str, target_count: int | None = None) -> float | None:
+    """
+    Универсальное извлечение бюджета: диапазоны, суммы с множителями (млн, м, тыс, т.р., тр, к, k),
+    пересчет бюджета на 1 мероприятие в общий бюджет серии, пересмотр финальной суммы,
+    числительные прописью и прямые числа (включая '500 000р' / '500000₽').
+    Возвращает None, если бюджет не назван явно.
+    """
+    mentions = _extract_budget_mentions(low, target_count=target_count)
+    if not mentions:
+        return None
+    revised = [m for m in mentions if m[3]]
+    if revised:
+        return revised[-1][2]
+    return mentions[0][2]
 
 
 _QUARTER_PATTERNS: tuple[tuple[str, tuple[int, ...]], ...] = (
@@ -472,8 +621,10 @@ def _detect_speaker_and_sponsor_flags(low: str) -> tuple[bool, bool, bool]:
     wants_sponsor = bool(re.search(r"\b(?:стенд[а-яё]*|спонсор[а-яё]*|партнер[а-яё]*|партнёр[а-яё]*|экспозици[а-яё]*)\b", low)) and not neg_sponsor
 
     neg_delegate = bool(re.search(
-        r"\b(?:не\s+делегат|без\s+делегат|только\s+спикер|исключительно\s+(?:в\s+роли\s+)?докладчик|"
-        r"слушательск[а-яё]+\s+билет[а-яё]*\s+не\s+нужн|билет[а-яё]*\s+слушател[а-яё]*\s+не\s+интересн)\b",
+        r"\b(?:не\s+делегат|без\s+делегат|не\s+посетит[а-яё]*|без\s+посетит[а-яё]*|"
+        r"не\s+слушател[а-яё]*|без\s+слушател[а-яё]*|только\s+спикер|исключительно\s+(?:в\s+роли\s+)?докладчик|"
+        r"слушательск[а-яё]+\s+билет[а-яё]*\s+не\s+нужн|билет[а-яё]*\s+слушател[а-яё]*\s+не\s+интересн|"
+        r"простое\s+посещение\s+не\s+интересн)\b",
         low,
     ))
     return wants_speaker, wants_sponsor, neg_delegate
@@ -485,7 +636,15 @@ def _extract_roles_and_speaker_heuristic(
 ) -> tuple[list[ParticipationRole], int]:
     """Извлекает роли участия и минимальное число спикерских слотов с учетом отрицаний."""
     wants_speaker, wants_sponsor, neg_delegate = _detect_speaker_and_sponsor_flags(low)
-    explicit_delegate = bool(re.search(r"\b(?:делегат[а-яё]*|посетит[а-яё]*|слушател[а-яё]*|послушать|нетворк[а-яё]*)\b", low))
+    explicit_delegate = (
+        bool(
+            re.search(
+                r"\b(?:делегат[а-яё]*|посетит[а-яё]*|посещен[а-яё]*|слушател[а-яё]*|послушать|нетворк[а-яё]*)\b",
+                low,
+            )
+        )
+        and not neg_delegate
+    )
     min_speaker = _calculate_min_speaker_slots(low, target_count, wants_speaker, neg_delegate)
 
     roles: list[ParticipationRole] = []
@@ -619,11 +778,11 @@ def extract_profile_heuristic(
 
     cities = _extract_cities_heuristic(low)
     include_online = _extract_include_online_heuristic(low, cities)
-    budget_raw = _extract_budget_heuristic(low)
+    target_count = _extract_target_count_heuristic(low)
+    budget_raw = _extract_budget_heuristic(low, target_count=target_count)
     budget = budget_raw if budget_raw is not None else DEFAULT_UNCONSTRAINED_BUDGET
     budget_is_assumed = budget_raw is None
     date_from, date_to = _extract_dates_heuristic(low, ref_today)
-    target_count = _extract_target_count_heuristic(low)
     roles, min_speaker = _extract_roles_and_speaker_heuristic(low, target_count)
     formats = _extract_formats_heuristic(low)
     themes, semantic_query = _extract_themes_and_query_heuristic(text, low, cities)
