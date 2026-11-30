@@ -1,15 +1,17 @@
 import * as React from "react";
-import {
-  ChevronDown,
-  ChevronUp,
-  ArrowRight,
-  FileText,
-  Loader2,
-} from "lucide-react";
-import { AnimatePresence, motion } from "framer-motion";
+import { ChevronDown } from "lucide-react";
 import type { ClientQueryExtracted } from "@/api/types";
-import { Button } from "@/components/ui/button";
-import { ExtractedProfilePanel } from "./notes/ExtractedProfilePanel";
+import { createDefaultManualProfile } from "@/store/useManagerStore";
+import { AiProgressBar, AiStatusText } from "@/components/ui/ai-shimmer-bar";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { ROLE_BADGE_LABELS, formatRub } from "@/lib/formatters";
+import { cn } from "@/lib/utils";
+import {
+  ExtractedProfilePanel,
+  detectHorizonKey,
+} from "./notes/ExtractedProfilePanel";
+
+type BuilderInputMode = "params" | "brief";
 
 interface NotesAndProfileSectionProps {
   notes: string;
@@ -23,16 +25,30 @@ interface NotesAndProfileSectionProps {
     updater: (prev: ClientQueryExtracted) => ClientQueryExtracted
   ) => void;
   onRunInitialMatch: () => void;
-  onRematchWithOverride: () => void;
+  onRematchWithOverride: (profileOverride?: ClientQueryExtracted) => void;
 }
 
 const MATCHING_STATUS_STEPS = [
-  "Анализ заметки и извлечение параметров...",
-  "Семантический и FTS-поиск по каталогу площадок...",
-  "Комбинаторная оптимизация пакетов без пересечения дат...",
-  "Подготовка коммерческого письма и расчёт бюджета...",
+  "Анализ параметров и приоритетов клиента…",
+  "Поиск релевантных площадок в базе агентства…",
+  "Оптимизация пакета без пересечения дат…",
+  "Подготовка обращения и расчёт бюджета…",
 ] as const;
 
+const HORIZON_SUMMARY_LABEL: Record<string, string> = {
+  any: "Любой период",
+  "30d": "30 дней",
+  quarter: "Квартал",
+  half: "Полгода",
+  year: "Год",
+  custom: "Свой период",
+};
+
+/**
+ * Объединённый пульт подбора КП «По параметрам | Из брифа» (без нумерации 01/02/03):
+ * - Позволяет мгновенно собирать КП вручную кликами и ползунком ИЛИ разбирать текстовый бриф через ИИ.
+ * - После подбора сворачивается в кликабельную 4-колоночную сводку параметров.
+ */
 export function NotesAndProfileSection({
   notes,
   onNotesChange,
@@ -45,145 +61,228 @@ export function NotesAndProfileSection({
   onRunInitialMatch,
   onRematchWithOverride,
 }: NotesAndProfileSectionProps) {
-  const [loadingStepIndex, setLoadingStepIndex] = React.useState(0);
+  const [inputMode, setInputMode] = React.useState<BuilderInputMode>("params");
 
-  // Последовательная индикация реальных этапов конвейера подбора
-  React.useEffect(() => {
-    if (!isMatching) {
-      setLoadingStepIndex(0);
-      return;
-    }
-    setLoadingStepIndex(0);
-    const interval = window.setInterval(() => {
-      setLoadingStepIndex((prev) =>
-        Math.min(prev + 1, MATCHING_STATUS_STEPS.length - 1)
-      );
-    }, 3500);
-    return () => window.clearInterval(interval);
-  }, [isMatching]);
+  const effectiveProfile = React.useMemo(
+    () => editableProfile ?? createDefaultManualProfile(),
+    [editableProfile]
+  );
+
+  const horizonKey = detectHorizonKey(
+    effectiveProfile.date_from,
+    effectiveProfile.date_to
+  );
+
+  const summaryGeo =
+    (effectiveProfile.cities.length > 0
+      ? effectiveProfile.cities
+          .map((c) => (c === "Санкт-Петербург" ? "СПб" : c))
+          .join(", ")
+      : "Все города") + (effectiveProfile.include_online ? " + Онлайн" : "");
+
+  const summaryRoles = effectiveProfile.required_roles
+    .map((r) => ROLE_BADGE_LABELS[r])
+    .join(", ");
+
+  const summaryThemes =
+    effectiveProfile.themes_keywords.length > 0
+      ? effectiveProfile.themes_keywords.join(" · ")
+      : "Любые темы";
+
+  const handleResetParams = () => {
+    const fresh = createDefaultManualProfile();
+    onUpdateProfile(() => fresh);
+  };
 
   return (
-    <section className="rounded-[12px] border border-[#262D35] bg-[#161B22] shadow-sm relative">
-      {/* Шапка блока Шага 01–03 */}
-      <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 border-b border-[#21262F] bg-[#12161A] px-4 py-2.5 rounded-t-[12px]">
-        <div className="flex items-baseline gap-2.5 min-w-0 flex-1">
-          <span className="font-serif italic font-bold text-lg text-[#E5C378] select-none leading-none shrink-0">
-            01
-          </span>
-          <h2 className="font-serif italic text-[17px] sm:text-[18px] font-semibold tracking-tight text-[#E5C378] leading-snug shrink-0">
-            Запрос клиента и аналитика задач
-          </h2>
-          {hasMatchResult && isCollapsed && (
-            <span className="hidden min-w-0 flex-1 truncate text-xs text-[#8E95A0] md:inline">
-              · «{notes.slice(0, 68)}...»
-            </span>
-          )}
+    <section className="ex-sheet relative">
+      {/* Шапка пульта */}
+      <div
+        className="flex flex-wrap items-center justify-between gap-2.5 border-b px-4 py-2.5 rounded-t-[10px]"
+        style={{ borderColor: "var(--border-hairline)" }}
+      >
+        <div className="flex flex-wrap items-center gap-3">
+          <SegmentedControl
+            value={inputMode}
+            options={[
+              { value: "params", label: "По параметрам" },
+              { value: "brief", label: "Из брифа" },
+            ]}
+            onChange={(mode) => {
+              setInputMode(mode);
+              if (isCollapsed) onToggleCollapsed(false);
+            }}
+            layoutId="builderInputModePill"
+            ariaLabel="Способ задания параметров КП"
+          />
         </div>
 
-        {hasMatchResult && (
-          <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5">
+          {!isCollapsed && inputMode === "params" && (
+            <button
+              type="button"
+              disabled={isMatching}
+              onClick={handleResetParams}
+              className="ex-btn-ghost ex-focus-ring px-2 py-1 text-xs font-medium cursor-pointer disabled:opacity-45"
+            >
+              Сбросить
+            </button>
+          )}
+
+          {hasMatchResult && (
             <button
               type="button"
               onClick={() => onToggleCollapsed(!isCollapsed)}
-              className="inline-flex items-center gap-1.5 rounded-[6px] border border-[#262D35] bg-[#161B21] px-2.5 py-1 text-xs font-medium text-[#D1D5DB] whitespace-nowrap transition-colors hover:border-[#E5C378] hover:bg-[#1E252E] hover:text-[#E5C378]"
+              className="ex-control ex-focus-ring inline-flex h-7 items-center gap-1.5 px-2.5 text-xs font-medium cursor-pointer"
             >
-              <FileText className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
-              <span>{isCollapsed ? "Развернуть бриф" : "Свернуть бриф"}</span>
-              {isCollapsed ? (
-                <ChevronDown className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
-              ) : (
-                <ChevronUp className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
-              )}
+              <span>{isCollapsed ? "Изменить" : "Свернуть"}</span>
+              <ChevronDown
+                className={cn(
+                  "h-3.5 w-3.5 transition-transform duration-200",
+                  !isCollapsed && "rotate-180"
+                )}
+                style={{ color: "var(--ink-muted)" }}
+                strokeWidth={1.85}
+              />
             </button>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
-      {/* Раскрываемая область ввода конспекта установочной встречи с плавной анимацией */}
-      <AnimatePresence initial={false}>
-        {(!isCollapsed || !hasMatchResult) && (
-          <motion.div
-            key="brief-content"
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: "auto", opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.22, ease: "easeInOut" }}
-            className="overflow-hidden"
-          >
-            <div className="p-4 border-b border-[#21262F] bg-[#161B22]">
-              <label
-                htmlFor="client-meeting-notes"
-                className="mb-2 block text-xs font-semibold text-[#D1D5DB]"
-              >
-                Конспект установочной встречи с клиентом:
-              </label>
-
-              <textarea
-                id="client-meeting-notes"
-                name="client_meeting_notes"
-                rows={3}
-                value={notes}
-                onChange={(e) => onNotesChange(e.target.value)}
-                placeholder="Вводные встречи: задачи участия, ключевые темы, спикерство/стенд, география и лимит бюджета..."
-                className="w-full rounded-[8px] border border-[#262D35] bg-[#12161A] p-3 text-sm leading-relaxed text-white placeholder:text-[#8E95A0] [color-scheme:dark] outline-none focus:outline-none focus-visible:outline-none active:outline-none focus:border-[#E5C378] focus:shadow-[0_0_0_1px_rgba(229,195,120,0.25)] transition-colors duration-150"
-              />
-
-              <div className="mt-3 flex items-center justify-end">
-                <Button
-                  type="button"
-                  variant="monolith"
-                  size="md"
-                  disabled={isMatching || notes.trim().length < 10}
-                  onClick={onRunInitialMatch}
-                  className="font-semibold text-xs px-4"
-                >
-                  {isMatching ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin text-[#E5C378]" />
-                      <span>Формируем подборку...</span>
-                    </>
-                  ) : (
-                    <>
-                      <span>Подобрать варианты пакетов</span>
-                      <ArrowRight className="h-4 w-4 text-[#E5C378] monolith-icon" strokeWidth={2} />
-                    </>
-                  )}
-                </Button>
-              </div>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Круглый движущийся индикатор загрузки со сменяющимися фразами */}
+      {/* Индикатор активного подбора */}
       {isMatching && (
-        <div className="border-b border-[#21262F] bg-[#12161A] px-4 py-3">
-          <div className="flex items-center gap-3 min-h-[26px]">
-            <div className="h-5 w-5 shrink-0 rounded-full border-2 border-[#262D35] border-t-[#E5C378] animate-spin" />
-            <AnimatePresence mode="wait">
-              <motion.p
-                key={loadingStepIndex}
-                initial={{ opacity: 0, y: 3 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -3 }}
-                transition={{ duration: 0.28, ease: "easeInOut" }}
-                className="font-serif italic text-xs font-medium text-[#E5C378]"
-              >
-                {MATCHING_STATUS_STEPS[loadingStepIndex]}
-              </motion.p>
-            </AnimatePresence>
-          </div>
+        <div
+          className="border-b px-4 py-3 space-y-2"
+          style={{
+            borderColor: "var(--border-hairline)",
+            backgroundColor: "var(--bg-hover)",
+          }}
+        >
+          <AiStatusText
+            active={isMatching}
+            steps={MATCHING_STATUS_STEPS}
+            intervalMs={3200}
+          />
+          <AiProgressBar active={isMatching} size="thin" />
         </div>
       )}
 
-      {/* Строгая 5-ячеечная табличная строка параметров в стиле Novel.AI */}
-      {editableProfile && (
+      {/* Свёрнутая кликабельная 4-колоночная сводка параметров после подбора */}
+      {isCollapsed && hasMatchResult ? (
+        <button
+          type="button"
+          onClick={() => onToggleCollapsed(false)}
+          className="grid w-full grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x text-left text-xs transition-colors hover:bg-[var(--bg-hover)] cursor-pointer rounded-b-[10px]"
+          style={{ borderColor: "var(--border-hairline)" }}
+          title="Нажмите, чтобы скорректировать параметры подбора"
+        >
+          <div
+            className="p-3.5"
+            style={{ borderColor: "var(--border-hairline)" }}
+          >
+            <div style={{ color: "var(--ink-muted)" }}>Бюджет и состав</div>
+            <div
+              className="mt-1 font-semibold tabular-nums truncate"
+              style={{ color: "var(--ink-primary)" }}
+            >
+              {formatRub(effectiveProfile.total_budget_max)} ·{" "}
+              {effectiveProfile.target_events_count} площ.
+            </div>
+          </div>
+          <div
+            className="p-3.5"
+            style={{ borderColor: "var(--border-hairline)" }}
+          >
+            <div style={{ color: "var(--ink-muted)" }}>География</div>
+            <div
+              className="mt-1 font-medium truncate"
+              style={{ color: "var(--ink-primary)" }}
+            >
+              {summaryGeo}
+            </div>
+          </div>
+          <div
+            className="p-3.5"
+            style={{ borderColor: "var(--border-hairline)" }}
+          >
+            <div style={{ color: "var(--ink-muted)" }}>Период и роли</div>
+            <div
+              className="mt-1 font-medium truncate"
+              style={{ color: "var(--ink-primary)" }}
+            >
+              {HORIZON_SUMMARY_LABEL[horizonKey]} · {summaryRoles}
+            </div>
+          </div>
+          <div
+            className="p-3.5"
+            style={{ borderColor: "var(--border-hairline)" }}
+          >
+            <div style={{ color: "var(--ink-muted)" }}>Тематики</div>
+            <div
+              className="mt-1 font-medium truncate"
+              style={{ color: "var(--ink-primary)" }}
+            >
+              {summaryThemes}
+            </div>
+          </div>
+        </button>
+      ) : inputMode === "params" ? (
         <ExtractedProfilePanel
-          editableProfile={editableProfile}
+          editableProfile={effectiveProfile}
+          hasMatchResult={hasMatchResult}
           isMatching={isMatching}
           onUpdateProfile={onUpdateProfile}
-          onRematchWithOverride={onRematchWithOverride}
+          onRunMatchWithParams={() => onRematchWithOverride(effectiveProfile)}
         />
+      ) : (
+        <div className="p-4 sm:p-5 space-y-3 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <label
+              htmlFor="client-meeting-notes"
+              className="font-semibold"
+              style={{ color: "var(--ink-primary)" }}
+            >
+              Бриф или заметки по клиенту
+            </label>
+            <span
+              className="tabular-nums"
+              style={{ color: "var(--ink-muted)" }}
+            >
+              {notes.trim().length > 0
+                ? `${notes.trim().length} симв.`
+                : "Минимум 10 символов"}
+            </span>
+          </div>
+
+          <textarea
+            id="client-meeting-notes"
+            name="client_meeting_notes"
+            rows={4}
+            value={notes}
+            onChange={(e) => onNotesChange(e.target.value)}
+            placeholder="Задачи участия, интересующие темы, формат, города, период и бюджет…"
+            className="ex-input w-full p-3 text-xs leading-relaxed scrollbar-thin"
+          />
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span style={{ color: "var(--ink-muted)" }}>
+              ИИ извлечёт параметры в соседнюю вкладку «По параметрам»
+            </span>
+            <button
+              type="button"
+              disabled={isMatching || notes.trim().length < 10}
+              onClick={onRunInitialMatch}
+              className="ex-btn-cta ex-focus-ring inline-flex h-9 items-center gap-2 px-4 text-xs font-semibold cursor-pointer disabled:opacity-45"
+            >
+              <span>
+                {isMatching
+                  ? "Разбираем бриф…"
+                  : "Разобрать бриф и подобрать"}
+              </span>
+              {!isMatching && <span>→</span>}
+            </button>
+          </div>
+        </div>
       )}
     </section>
   );

@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { ApiError } from "@/api/client";
 import { useLoginMutation } from "@/api/queries";
 import { useAuthStore } from "@/store/useAuthStore";
-import { Button } from "@/components/ui/button";
+import { useThemeStore } from "@/store/useThemeStore";
 import logoImage from "@/assets/images/logo.png";
 
 interface LocationState {
@@ -30,6 +30,7 @@ export function LoginPage() {
   const location = useLocation();
   const queryClient = useQueryClient();
 
+  const theme = useThemeStore((s) => s.theme);
   const accessToken = useAuthStore((s) => s.accessToken);
   const user = useAuthStore((s) => s.user);
   const setSession = useAuthStore((s) => s.setSession);
@@ -76,7 +77,7 @@ export function LoginPage() {
     } catch (err) {
       if (err instanceof ApiError) {
         if (err.status === 401 || err.status === 403) {
-          setFormError("Неверный email или пароль. Проверьте учетные данные.");
+          setFormError("Неверный email или пароль. Проверьте учётные данные.");
           return;
         }
         setFormError(err.message);
@@ -87,39 +88,65 @@ export function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#0B0E12] text-[#F1F5F9] flex flex-col items-center justify-center px-4 py-8">
+    <div
+      data-theme={theme}
+      className="min-h-screen flex flex-col items-center justify-center px-4 py-8"
+      style={{
+        backgroundColor: "var(--bg-canvas)",
+        color: "var(--ink-primary)",
+      }}
+    >
       <motion.div
-        initial={{ opacity: 0, y: 10 }}
+        initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.22, ease: "easeOut" }}
-        className="w-full max-w-[420px] overflow-hidden rounded-[12px] border border-[#262D35] bg-[#161B22] shadow-[0_24px_60px_rgba(0,0,0,0.65)]"
+        transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+        className="ex-sheet w-full max-w-[400px] overflow-hidden"
       >
-        <div className="border-b border-[#262D35] bg-[#0E1215]/80 px-6 py-5">
-          <div className="flex items-center gap-3">
-            <img
-              src={logoImage}
-              alt="EXEDRA"
-              className="h-8 w-auto object-contain"
+        <div
+          className="border-b px-6 py-5"
+          style={{
+            borderColor: "var(--border-hairline)",
+            backgroundColor: "var(--bg-hover)",
+          }}
+        >
+          <img
+            src={logoImage}
+            alt="EXEDRA"
+            className="ex-logo-mark h-7 w-auto object-contain"
+          />
+          <div className="mt-4 flex items-center gap-2 text-xs">
+            <span
+              aria-hidden="true"
+              className="inline-block h-[1.5px] w-4 shrink-0"
+              style={{ backgroundColor: "var(--accent)" }}
             />
-            <div className="h-5 w-[1px] bg-[#262D35]" />
-            <div>
-              <span className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-[#94A3B8]">
-                Менеджерский терминал
-              </span>
-              <h1 className="font-serif italic text-[18px] leading-tight text-[#E5C378]">
-                Вход в рабочую среду
-              </h1>
-            </div>
+            <span
+              className="font-mono uppercase tracking-[0.12em] text-xs"
+              style={{ color: "var(--ink-muted)" }}
+            >
+              Кабинет куратора
+            </span>
           </div>
+          <h1
+            className="mt-1.5 text-lg font-semibold tracking-tight"
+            style={{ color: "var(--ink-primary)" }}
+          >
+            Вход в кабинет
+          </h1>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4 p-6" noValidate>
           {formError && (
             <div
               role="alert"
-              className="flex items-start gap-2.5 rounded-[8px] border border-[#EA4335]/40 bg-[#EA4335]/10 px-3.5 py-2.5 text-xs text-[#FCA5A5]"
+              className="flex items-start gap-2 rounded-[6px] border px-3 py-2.5 text-xs"
+              style={{
+                borderColor: "var(--dot-danger)",
+                backgroundColor: "var(--bg-hover)",
+                color: "var(--dot-danger)",
+              }}
             >
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#F87171]" />
+              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
               <span>{formError}</span>
             </div>
           )}
@@ -127,12 +154,17 @@ export function LoginPage() {
           <div className="space-y-1.5">
             <label
               htmlFor="login-email"
-              className="block text-[11px] font-semibold uppercase tracking-[0.08em] text-[#94A3B8]"
+              className="block text-xs font-medium"
+              style={{ color: "var(--ink-secondary)" }}
             >
-              Email куратора
+              Корпоративный email
             </label>
             <div className="relative">
-              <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8E95A0]" />
+              <Mail
+                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2"
+                style={{ color: "var(--ink-muted)" }}
+                strokeWidth={1.75}
+              />
               <input
                 id="login-email"
                 name="email"
@@ -142,7 +174,7 @@ export function LoginPage() {
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="name@exedra.ru"
                 disabled={loginMutation.isPending}
-                className="h-10 w-full rounded-[8px] border border-[#38414F] bg-[#12161A] pl-9 pr-3.5 text-sm text-[#F1F5F9] placeholder:text-[#8E95A0] transition-colors focus:border-[#E5C378] focus:shadow-[0_0_0_1px_rgba(229,195,120,0.25)] focus:outline-none disabled:opacity-60"
+                className="ex-input h-10 w-full pl-9 pr-3 text-sm disabled:opacity-50"
               />
             </div>
           </div>
@@ -150,12 +182,17 @@ export function LoginPage() {
           <div className="space-y-1.5">
             <label
               htmlFor="login-password"
-              className="block text-[11px] font-semibold uppercase tracking-[0.08em] text-[#94A3B8]"
+              className="block text-xs font-medium"
+              style={{ color: "var(--ink-secondary)" }}
             >
               Пароль
             </label>
             <div className="relative">
-              <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8E95A0]" />
+              <Lock
+                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2"
+                style={{ color: "var(--ink-muted)" }}
+                strokeWidth={1.75}
+              />
               <input
                 id="login-password"
                 name="password"
@@ -165,40 +202,39 @@ export function LoginPage() {
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Введите пароль"
                 disabled={loginMutation.isPending}
-                className="h-10 w-full rounded-[8px] border border-[#38414F] bg-[#12161A] pl-9 pr-10 text-sm text-[#F1F5F9] placeholder:text-[#8E95A0] transition-colors focus:border-[#E5C378] focus:shadow-[0_0_0_1px_rgba(229,195,120,0.25)] focus:outline-none disabled:opacity-60"
+                className="ex-input h-10 w-full pl-9 pr-10 text-sm disabled:opacity-50"
               />
               <button
                 type="button"
                 onClick={() => setShowPassword((prev) => !prev)}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-[#94A3B8] transition-colors hover:text-[#CBD5E1]"
+                className="ex-focus-ring absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 transition-colors cursor-pointer"
+                style={{ color: "var(--ink-muted)" }}
                 aria-label={showPassword ? "Скрыть пароль" : "Показать пароль"}
               >
                 {showPassword ? (
-                  <EyeOff className="h-4 w-4" />
+                  <EyeOff className="h-4 w-4" strokeWidth={1.75} />
                 ) : (
-                  <Eye className="h-4 w-4" />
+                  <Eye className="h-4 w-4" strokeWidth={1.75} />
                 )}
               </button>
             </div>
           </div>
 
-          <div className="pt-2">
-            <Button
+          <div className="pt-1">
+            <button
               type="submit"
-              variant="monolith"
-              size="lg"
               disabled={loginMutation.isPending}
-              className="w-full"
+              className="ex-btn-cta ex-focus-ring inline-flex h-10 w-full items-center justify-center gap-2 px-4 text-sm font-semibold cursor-pointer disabled:opacity-45"
             >
               {loginMutation.isPending ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>Выполняется вход...</span>
+                  <span>Выполняется вход…</span>
                 </>
               ) : (
                 <span>Войти в систему</span>
               )}
-            </Button>
+            </button>
           </div>
         </form>
       </motion.div>

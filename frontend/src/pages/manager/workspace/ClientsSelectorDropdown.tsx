@@ -1,17 +1,9 @@
 import * as React from "react";
-import {
-  Building2,
-  UserCheck,
-  PanelLeftOpen,
-  Search,
-  Plus,
-  Pencil,
-  X,
-} from "lucide-react";
+import { Check, ChevronDown, Pencil, Plus, Search, X } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
 import type { ClientSummaryOut } from "@/api/types";
 import type { ClientStatusFilter } from "@/store/useManagerStore";
-import { Badge } from "@/components/ui/badge";
+import { StatusDot, type StatusDotTone } from "@/components/ui/status-dot";
 import { pluralizeRu } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 
@@ -25,13 +17,13 @@ const STATUS_PRIORITY: Record<ClientStatus, number> = {
   new: 2,
 };
 
-const STATUS_BADGE_META: Record<
+const STATUS_META: Record<
   ClientStatus,
-  { label: string; variant: "ebEmerald" | "ebAmber" | "ebBlue" }
+  { label: string; tone: StatusDotTone }
 > = {
-  published: { label: "КП активно", variant: "ebEmerald" },
-  draft: { label: "Черновик", variant: "ebAmber" },
-  new: { label: "Новый", variant: "ebBlue" },
+  published: { label: "КП активно", tone: "success" },
+  draft: { label: "Черновик", tone: "warning" },
+  new: { label: "Новый", tone: "neutral" },
 };
 
 const STATUS_FILTER_OPTIONS: Array<{ id: ClientStatusFilter; label: string }> = [
@@ -63,6 +55,7 @@ export function getClientStatus(
 
 interface ClientsSelectorDropdownProps {
   clients: ClientSummaryOut[];
+  activeClient: ClientSummaryOut | null;
   selectedClientId: number | null;
   clientSearchQuery: string;
   clientStatusFilter: ClientStatusFilter;
@@ -78,8 +71,13 @@ interface ClientsSelectorDropdownProps {
   onEditClient: (client: ClientSummaryOut) => void;
 }
 
+/**
+ * Единая строка активного клиента (заменяет две разрозненные панели сверху):
+ * селектор портфеля (стеклянный поповер с поиском и статусами) + название компании и контакт + действия.
+ */
 export function ClientsSelectorDropdown({
   clients,
+  activeClient,
   selectedClientId,
   clientSearchQuery,
   clientStatusFilter,
@@ -163,7 +161,6 @@ export function ClientsSelectorDropdown({
 
   const remaining = Math.max(0, filteredClients.length - visibleClients.length);
 
-  // Сброс порции рендера при закрытии поповера или смене критериев фильтрации
   React.useEffect(() => {
     if (!isOpen) {
       setVisibleCount(PAGE_SIZE);
@@ -173,18 +170,14 @@ export function ClientsSelectorDropdown({
     setVisibleCount(PAGE_SIZE);
   }, [isOpen, clientSearchQuery, clientStatusFilter]);
 
-  // Автофокус поля поиска при открытии поповера
   React.useEffect(() => {
     if (!isOpen) return;
     const focusTimer = window.setTimeout(() => {
       searchInputRef.current?.focus();
-    }, 50);
-    return () => {
-      window.clearTimeout(focusTimer);
-    };
+    }, 45);
+    return () => window.clearTimeout(focusTimer);
   }, [isOpen]);
 
-  // Поддерживаем корректный индекс подсветки при изменении видимого списка
   React.useEffect(() => {
     if (!isOpen) return;
     if (visibleClients.length === 0) {
@@ -198,7 +191,6 @@ export function ClientsSelectorDropdown({
     });
   }, [isOpen, visibleClients.length]);
 
-  // Прокрутка подсвеченного клиента в видимую зону при навигации с клавиатуры
   React.useEffect(() => {
     if (!isOpen || !shouldScrollIntoViewRef.current) return;
     shouldScrollIntoViewRef.current = false;
@@ -210,7 +202,6 @@ export function ClientsSelectorDropdown({
     rowRefs.current.get(targetClient.id)?.scrollIntoView({ block: "nearest" });
   }, [isOpen, highlightedIndex, visibleClients]);
 
-  // Закрытие по клику снаружи и клавиатурная навигация внутри открытого поповера
   React.useEffect(() => {
     if (!isOpen) return;
     const handleClickOutside = (e: MouseEvent) => {
@@ -268,65 +259,53 @@ export function ClientsSelectorDropdown({
   }, [isOpen, visibleClients, highlightedIndex, onSelectClient, onClose]);
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <div className="flex items-center gap-2">
-        <div className="relative inline-block" ref={clientDropdownRef}>
+    <div
+      className="flex flex-wrap items-center justify-between gap-3 border-b pb-3.5"
+      style={{ borderColor: "var(--border-hairline)" }}
+    >
+      {/* Левая группа: кнопка списка клиентов + разделитель + активная компания */}
+      <div className="flex flex-wrap items-center gap-3 min-w-0">
+        <div className="relative inline-block shrink-0" ref={clientDropdownRef}>
           <button
             type="button"
             onClick={onToggleOpen}
-            className={cn(
-              "group relative flex items-center gap-2 rounded-[8px] border bg-[#12161A] px-3.5 py-1.5 text-xs font-medium select-none cursor-pointer shadow-sm transition-colors duration-150 outline-none",
-              isOpen
-                ? "border-[#E5C378] bg-[#1A2128] text-white shadow-[0_0_10px_rgba(229,195,120,0.25)]"
-                : "border-[#262D35] text-[#D1D5DB] hover:border-[#E5C378] hover:bg-[#1A2128] hover:text-white"
-            )}
+            className="ex-control ex-focus-ring inline-flex h-8 items-center gap-2 px-3 text-xs font-medium cursor-pointer select-none"
+            style={{ borderColor: isOpen ? "var(--accent)" : undefined }}
             title="Выбрать компанию клиента"
           >
-            <PanelLeftOpen
-              className="h-4 w-4 shrink-0 transition-colors duration-150 text-inherit group-hover:text-[#E5C378]"
-              strokeWidth={1.75}
-            />
-            <span className="transition-colors duration-150">Список клиентов</span>
-            <span
-              className={cn(
-                "rounded bg-[#1A252A] px-1.5 py-0.5 text-[11px] font-semibold text-[#529E85] tabular-nums transition-colors duration-150",
-                "group-hover:bg-[#1E252E] group-hover:text-[#34D399]"
-              )}
-            >
+            <span>Клиенты</span>
+            <span className="tabular-nums" style={{ color: "var(--ink-muted)" }}>
               {clients.length}
             </span>
-
-            {/* Золотая светящаяся линия подчеркивания в открытом/активном состоянии */}
-            {isOpen && (
-              <span className="absolute bottom-0 left-0 right-0 h-[2.5px] rounded-b-[8px] bg-gradient-to-r from-[#D4AF37] via-[#E5C378] to-[#D4AF37] shadow-[0_0_10px_rgba(229,195,120,0.75)]" />
-            )}
+            <ChevronDown
+              className={cn(
+                "h-3.5 w-3.5 transition-transform duration-200",
+                isOpen && "rotate-180"
+              )}
+              style={{ color: isOpen ? "var(--accent)" : "var(--ink-muted)" }}
+              strokeWidth={1.85}
+            />
           </button>
 
-          {/* Выпадающее меню с viewport-aware flex-компоновкой */}
           <AnimatePresence>
             {isOpen && (
               <motion.div
-                initial={{ opacity: 0, y: -6, scale: 0.98 }}
+                initial={{ opacity: 0, y: -5, scale: 0.985 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: -4, scale: 0.98 }}
-                transition={{ duration: 0.18, ease: "easeOut" }}
-                className="absolute left-0 mt-2 flex flex-col w-[min(calc(100vw-2rem),440px)] max-h-[min(540px,calc(100vh-148px))] overflow-hidden rounded-[12px] border border-[#262B33] bg-[#0E1116] p-4 shadow-2xl shadow-black/80 z-50 text-white select-none"
+                exit={{ opacity: 0, y: -4, scale: 0.985 }}
+                transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                className="ex-glass-popover absolute left-0 z-50 mt-1.5 flex w-[min(calc(100vw-2rem),420px)] max-h-[min(520px,calc(100vh-140px))] flex-col overflow-hidden p-3 select-none"
+                style={{ color: "var(--ink-primary)" }}
               >
-                {/* Непрокручиваемая шапка, поиск и фильтр статусов */}
                 <div className="shrink-0">
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <h3 className="text-[11px] font-serif italic font-semibold text-[#8E95A0]">
-                        Выбор клиента
-                      </h3>
-                      <p className="mt-0.5 text-xs text-[#8E95A0]">
-                        Активные компании и согласование пакетов
-                      </p>
-                    </div>
-                    <Badge
-                      variant="ebAmber"
-                      asSlanted={false}
-                      className="text-[11px] shrink-0"
+                  <div
+                    className="mb-2.5 flex items-baseline justify-between gap-2 border-b pb-2 text-xs"
+                    style={{ borderColor: "var(--border-hairline)" }}
+                  >
+                    <span className="font-semibold">Портфель клиентов</span>
+                    <span
+                      className="tabular-nums"
+                      style={{ color: "var(--ink-muted)" }}
                     >
                       {clients.length}{" "}
                       {pluralizeRu(clients.length, [
@@ -334,15 +313,14 @@ export function ClientsSelectorDropdown({
                         "компании",
                         "компаний",
                       ])}
-                    </Badge>
+                    </span>
                   </div>
 
-                  <div className="border-b border-[#21262F] my-3" />
-
+                  {/* Поиск */}
                   <div className="relative mb-2.5">
                     <Search
-                      className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#E5C378]"
-                      strokeWidth={2}
+                      className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2"
+                      style={{ color: "var(--ink-muted)" }}
                     />
                     <input
                       ref={searchInputRef}
@@ -352,8 +330,8 @@ export function ClientsSelectorDropdown({
                       type="text"
                       value={clientSearchQuery}
                       onChange={(e) => onSearchQueryChange(e.target.value)}
-                      placeholder="Поиск компании или контакта..."
-                      className="h-9 w-full rounded-[8px] border border-[#38414F] bg-[#161B21] pl-9 pr-9 text-sm text-white placeholder:text-[#8E95A0] shadow-inner transition-colors duration-150 ease-out hover:border-[#4B5565] [color-scheme:dark] outline-none focus:outline-none focus-visible:outline-none active:outline-none focus:border-[#E5C378] focus:bg-[#1A2027] focus:shadow-[0_0_0_1px_rgba(229,195,120,0.25)]"
+                      placeholder="Поиск компании или контакта…"
+                      className="ex-input h-8 w-full pl-8 pr-8 text-xs"
                     />
                     {clientSearchQuery.length > 0 && (
                       <button
@@ -363,16 +341,16 @@ export function ClientsSelectorDropdown({
                           searchInputRef.current?.focus();
                         }}
                         aria-label="Очистить поиск"
-                        title="Очистить поиск"
-                        className="absolute right-2 top-1/2 -translate-y-1/2 inline-flex h-6 w-6 items-center justify-center rounded text-[#8E95A0] transition-colors hover:bg-[#262D35] hover:text-white cursor-pointer"
+                        className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 cursor-pointer"
+                        style={{ color: "var(--ink-muted)" }}
                       >
-                        <X className="h-3.5 w-3.5" strokeWidth={2} />
+                        <X className="h-3.5 w-3.5" />
                       </button>
                     )}
                   </div>
 
-                  {/* Компактная полоса фильтров статуса */}
-                  <div className="mb-3 flex flex-wrap items-center gap-1.5">
+                  {/* Фильтр по статусам */}
+                  <div className="mb-2.5 flex flex-wrap gap-1.5">
                     {STATUS_FILTER_OPTIONS.map((option) => {
                       const isActive = clientStatusFilter === option.id;
                       const count = statusCounts[option.id];
@@ -380,56 +358,42 @@ export function ClientsSelectorDropdown({
                         <button
                           key={option.id}
                           type="button"
+                          data-active={isActive}
                           onClick={() => onStatusFilterChange(option.id)}
-                          className={cn(
-                            "inline-flex items-center gap-1 rounded-[6px] border px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer tabular-nums",
-                            isActive
-                              ? "border-[#E5C378] bg-[#261E0F] text-[#E5C378]"
-                              : "border-[#262D35] bg-[#12161A] text-[#8E95A0] hover:border-[#38414F] hover:text-white"
-                          )}
+                          className="ex-chip-toggle ex-focus-ring inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium tabular-nums cursor-pointer"
                         >
                           <span>{option.label}</span>
-                          <span
-                            className={cn(
-                              "rounded px-1 text-[10px] font-semibold",
-                              isActive
-                                ? "bg-[#E5C378]/20 text-[#E5C378]"
-                                : "bg-[#1A2027] text-[#8E95A0]"
-                            )}
-                          >
-                            {count}
-                          </span>
+                          <span className="opacity-70">{count}</span>
                         </button>
                       );
                     })}
                   </div>
                 </div>
 
-                {/* Прокручивается только список клиентов */}
                 {filteredClients.length === 0 ? (
-                  <p className="py-6 text-center text-xs text-[#8E95A0]">
+                  <p
+                    className="py-6 text-center text-xs"
+                    style={{ color: "var(--ink-muted)" }}
+                  >
                     Компании не найдены
                   </p>
                 ) : (
                   <div
                     role="listbox"
                     aria-label="Список клиентов"
-                    className="flex-1 min-h-0 overflow-y-auto pr-1 scrollbar-thin space-y-1.5"
+                    className="flex-1 min-h-0 overflow-y-auto space-y-1 pr-0.5 scrollbar-thin"
                   >
                     {visibleClients.map(({ client, status }, idx) => {
                       const isSelected = client.id === selectedClientId;
                       const isHighlighted = idx === highlightedIndex;
-                      const statusMeta = STATUS_BADGE_META[status];
+                      const statusMeta = STATUS_META[status];
 
                       return (
                         <div
                           key={client.id}
                           ref={(el) => {
-                            if (el) {
-                              rowRefs.current.set(client.id, el);
-                            } else {
-                              rowRefs.current.delete(client.id);
-                            }
+                            if (el) rowRefs.current.set(client.id, el);
+                            else rowRefs.current.delete(client.id);
                           }}
                           role="option"
                           aria-selected={isSelected}
@@ -438,70 +402,50 @@ export function ClientsSelectorDropdown({
                             onSelectClient(client);
                             onClose();
                           }}
-                          className={cn(
-                            "relative rounded-[8px] border px-3 py-2 transition-colors cursor-pointer select-none",
-                            isSelected
-                              ? "border-[#E5C378] bg-[#1E252E] shadow-sm border-l-[3px] border-l-[#E5C378]"
-                              : "border-[#262C35] bg-[#1A1E24] hover:border-[#38414F] hover:bg-[#1E232B]",
-                            isHighlighted &&
-                              !isSelected &&
-                              "border-[#7C5A20] bg-[#1E232B] ring-1 ring-[#E5C378]/40",
-                            isHighlighted &&
-                              isSelected &&
-                              "ring-1 ring-[#E5C378]/60"
-                          )}
+                          className="group flex items-center justify-between gap-2.5 rounded-[7px] px-2.5 py-2 transition-colors cursor-pointer"
+                          style={{
+                            backgroundColor:
+                              isSelected || isHighlighted
+                                ? "var(--bg-well)"
+                                : "transparent",
+                          }}
                         >
-                          {/* Верхняя строка: иконка + название + бейдж статуса */}
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="min-w-0 flex items-center gap-2">
-                              <Building2
+                          <div className="flex min-w-0 flex-1 items-start gap-2">
+                            <span className="mt-0.5 flex h-3.5 w-3.5 shrink-0 items-center justify-center">
+                              {isSelected && (
+                                <Check
+                                  className="h-3.5 w-3.5"
+                                  style={{ color: "var(--accent)" }}
+                                  strokeWidth={2.25}
+                                />
+                              )}
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <div
                                 className={cn(
-                                  "h-3.5 w-3.5 shrink-0",
-                                  isSelected
-                                    ? "text-[#E5C378]"
-                                    : "text-[#8E95A0]"
+                                  "truncate text-xs leading-snug",
+                                  isSelected ? "font-semibold" : "font-medium"
                                 )}
-                                strokeWidth={1.75}
-                              />
-                              <p
-                                className={cn(
-                                  "truncate text-[13px] leading-snug",
-                                  isSelected
-                                    ? "font-semibold text-white"
-                                    : "font-medium text-[#F3F4F6]"
-                                )}
+                                style={{ color: "var(--ink-primary)" }}
                               >
                                 {client.company_name}
-                              </p>
+                              </div>
+                              <div
+                                className="mt-0.5 truncate text-xs"
+                                style={{ color: "var(--ink-muted)" }}
+                              >
+                                {client.contact_person || "Контакт не указан"}
+                              </div>
                             </div>
-
-                            <Badge
-                              variant={statusMeta.variant}
-                              asSlanted={false}
-                              className="text-[11px] shrink-0"
-                            >
-                              {statusMeta.label}
-                            </Badge>
                           </div>
 
-                          {/* Нижняя строка: контакт слева + редактирование справа */}
-                          <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-[#8E95A0] tabular-nums">
-                            <span className="inline-flex min-w-0 items-center gap-1.5 truncate">
-                              {client.contact_person ? (
-                                <>
-                                  <UserCheck
-                                    className="h-3 w-3 text-[#8E95A0] shrink-0"
-                                    strokeWidth={1.5}
-                                  />
-                                  <span className="truncate">
-                                    {client.contact_person}
-                                  </span>
-                                </>
-                              ) : (
-                                <span className="text-[#8E95A0]">
-                                  Контакт не указан
-                                </span>
-                              )}
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span
+                              className="inline-flex items-center gap-1.5 text-xs"
+                              style={{ color: "var(--ink-secondary)" }}
+                            >
+                              <StatusDot tone={statusMeta.tone} size="sm" />
+                              <span>{statusMeta.label}</span>
                             </span>
 
                             <button
@@ -513,7 +457,7 @@ export function ClientsSelectorDropdown({
                               }}
                               aria-label={`Редактировать клиента ${client.company_name}`}
                               title="Редактировать или архивировать клиента"
-                              className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[5px] border border-[#262D35] bg-[#12161A] text-[#8E95A0] transition-colors hover:border-[#E5C378] hover:text-[#E5C378] cursor-pointer"
+                              className="ex-btn-ghost flex h-6 w-6 items-center justify-center cursor-pointer"
                             >
                               <Pencil className="h-3 w-3" strokeWidth={1.75} />
                             </button>
@@ -526,7 +470,7 @@ export function ClientsSelectorDropdown({
                       <button
                         type="button"
                         onClick={() => setVisibleCount((prev) => prev + PAGE_SIZE)}
-                        className="w-full rounded-[8px] border border-[#262D35] bg-[#12161A] px-3 py-2 text-center text-xs font-medium text-[#E5C378] transition-colors hover:border-[#E5C378] hover:bg-[#1E190E] hover:text-white cursor-pointer tabular-nums"
+                        className="ex-action-soft mt-1 w-full py-2 text-center text-xs font-medium tabular-nums cursor-pointer"
                       >
                         Показать ещё {Math.min(PAGE_SIZE, remaining)} (осталось{" "}
                         {remaining})
@@ -539,12 +483,51 @@ export function ClientsSelectorDropdown({
           </AnimatePresence>
         </div>
 
+        {activeClient && (
+          <>
+            <span
+              aria-hidden="true"
+              className="hidden sm:inline-block h-4 w-px shrink-0"
+              style={{ backgroundColor: "var(--border-control)" }}
+            />
+            <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 min-w-0">
+              <h1
+                className="truncate text-[17px] font-semibold tracking-tight"
+                style={{ color: "var(--ink-primary)" }}
+              >
+                {activeClient.company_name}
+              </h1>
+              {activeClient.contact_person && (
+                <span
+                  className="truncate text-xs"
+                  style={{ color: "var(--ink-muted)" }}
+                >
+                  {activeClient.contact_person}
+                </span>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* Правая группа действий */}
+      <div className="flex items-center gap-1.5 shrink-0">
+        {activeClient && (
+          <button
+            type="button"
+            onClick={() => onEditClient(activeClient)}
+            className="ex-btn-ghost ex-focus-ring inline-flex h-8 items-center gap-1.5 px-2.5 text-xs font-medium cursor-pointer"
+          >
+            <Pencil className="h-3 w-3" strokeWidth={1.75} />
+            <span>Редактировать</span>
+          </button>
+        )}
         <button
           type="button"
           onClick={onCreateClient}
-          className="inline-flex items-center gap-1.5 rounded-[8px] border border-[#7C5A20]/70 bg-[#1A150B] px-3 py-1.5 text-xs font-medium text-[#E5C378] shadow-sm transition-colors duration-150 hover:border-[#E5C378] hover:bg-[#261E0F] hover:text-white cursor-pointer select-none"
+          className="ex-control ex-focus-ring inline-flex h-8 items-center gap-1.5 px-3 text-xs font-medium cursor-pointer"
         >
-          <Plus className="h-3.5 w-3.5" strokeWidth={2.25} />
+          <Plus className="h-3.5 w-3.5" strokeWidth={2} />
           <span>Новый клиент</span>
         </button>
       </div>

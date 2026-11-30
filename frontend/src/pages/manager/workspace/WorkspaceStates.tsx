@@ -1,10 +1,19 @@
-import { Compass, PanelLeftOpen, Pencil, Plus } from "lucide-react";
-import { motion } from "framer-motion";
+import { Compass, Plus, Users } from "lucide-react";
 
 export function WorkspaceLoadingState() {
   return (
-    <div className="flex h-64 items-center justify-center rounded-[12px] border border-[#262D35] bg-[#161B22] text-sm text-[#8E95A0]">
-      Загрузка рабочего пространства менеджера...
+    <div
+      className="ex-sheet flex h-56 flex-col items-center justify-center gap-3 p-6 text-xs"
+      style={{ color: "var(--ink-muted)" }}
+    >
+      <div
+        className="h-6 w-6 rounded-full border-2 animate-spin"
+        style={{
+          borderColor: "var(--border-control)",
+          borderTopColor: "var(--accent)",
+        }}
+      />
+      <span>Загрузка рабочего пространства менеджера…</span>
     </div>
   );
 }
@@ -21,18 +30,27 @@ export function WorkspaceEmptyClientState({
   onCreateClient,
 }: WorkspaceEmptyClientStateProps) {
   return (
-    <div className="flex h-64 flex-col items-center justify-center gap-3 rounded-[12px] border border-[#262D35] bg-[#161B22] p-6 text-center shadow-card">
-      <p className="text-sm font-medium text-white">
-        {hasClients ? "Клиент не выбран" : "В портфеле пока нет активных клиентов"}
+    <div className="ex-sheet flex h-60 flex-col items-center justify-center gap-3 p-6 text-center">
+      <Users
+        className="h-7 w-7"
+        style={{ color: "var(--ink-muted)" }}
+        strokeWidth={1.5}
+      />
+      <p
+        className="text-sm font-semibold"
+        style={{ color: "var(--ink-primary)" }}
+      >
+        {hasClients
+          ? "Клиент не выбран"
+          : "В портфеле пока нет активных клиентов"}
       </p>
-      <div className="flex flex-wrap items-center justify-center gap-2.5">
+      <div className="flex flex-wrap items-center justify-center gap-2">
         {hasClients && (
           <button
             type="button"
             onClick={onOpenClientsDropdown}
-            className="inline-flex items-center gap-2 rounded-[8px] border border-[#262D35] bg-[#12161A] px-4 py-2 text-xs font-semibold text-white transition-all duration-150 hover:border-[#E5C378] hover:bg-[#1A2128] hover:text-[#E5C378] hover:shadow-[0_0_10px_rgba(229,195,120,0.2)] cursor-pointer"
+            className="ex-control ex-focus-ring inline-flex h-9 items-center gap-2 px-4 text-xs font-medium cursor-pointer"
           >
-            <PanelLeftOpen className="h-4 w-4" />
             <span>Выбрать компанию из списка</span>
           </button>
         )}
@@ -40,9 +58,9 @@ export function WorkspaceEmptyClientState({
           <button
             type="button"
             onClick={onCreateClient}
-            className="inline-flex items-center gap-2 rounded-[8px] border border-[#7C5A20]/70 bg-[#1E190E] px-4 py-2 text-xs font-semibold text-[#E5C378] transition-all duration-150 hover:border-[#E5C378] hover:bg-[#261E0F] hover:text-white cursor-pointer"
+            className="ex-btn-cta ex-focus-ring inline-flex h-9 items-center gap-1.5 px-4 text-xs font-semibold cursor-pointer"
           >
-            <Plus className="h-4 w-4" />
+            <Plus className="h-3.5 w-3.5" strokeWidth={2} />
             <span>Новый клиент</span>
           </button>
         )}
@@ -51,84 +69,46 @@ export function WorkspaceEmptyClientState({
   );
 }
 
-interface ActiveClientHeaderProps {
-  companyName: string;
-  contactPerson: string | null;
-  onEditClient?: () => void;
-}
-
-export function ActiveClientHeader({
-  companyName,
-  contactPerson,
-  onEditClient,
-}: ActiveClientHeaderProps) {
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-[#262D35] bg-[#161B22] px-5 py-3.5 shadow-sm">
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-base sm:text-lg font-semibold tracking-tight text-white">
-          {companyName}
-        </h1>
-        {contactPerson && (
-          <>
-            <div className="hidden h-4 w-[1px] bg-[#2D3540] sm:block" />
-            <span className="text-xs font-normal text-[#8E95A0]">
-              {contactPerson}
-            </span>
-          </>
-        )}
-      </div>
-
-      {onEditClient && (
-        <button
-          type="button"
-          onClick={onEditClient}
-          className="inline-flex items-center gap-1.5 rounded-[6px] border border-[#262D35] bg-[#12161A] px-2.5 py-1 text-xs font-medium text-[#D1D5DB] transition-colors hover:border-[#E5C378] hover:bg-[#1E252E] hover:text-[#E5C378] cursor-pointer"
-        >
-          <Pencil className="h-3 w-3" strokeWidth={1.75} />
-          <span>Редактировать</span>
-        </button>
-      )}
-    </div>
-  );
-}
-
 export function BundleOnboardingEmptyState() {
   return (
-    <motion.div
-      key="bundle-empty"
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: 0.2 }}
-      className="rounded-[12px] border border-[#21262F] bg-[#0E1116] p-8 text-center shadow-sm"
-    >
-      <Compass className="mx-auto h-9 w-9 text-[#E5C378]" strokeWidth={1.5} />
-      <h3 className="mt-3 text-sm font-semibold text-[#E5C378]">
-        Варианты пакетов не сформированы
+    <div className="ex-sheet p-8 text-center">
+      <Compass
+        className="mx-auto h-7 w-7"
+        style={{ color: "var(--ink-muted)" }}
+        strokeWidth={1.5}
+      />
+      <h3
+        className="mt-3 text-sm font-semibold"
+        style={{ color: "var(--ink-primary)" }}
+      >
+        Пакет ещё не сформирован
       </h3>
-      <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-[#8E95A0]">
-        Заполните конспект встречи выше и запустите подбор.
+      <p
+        className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed"
+        style={{ color: "var(--ink-muted)" }}
+      >
+        Задайте параметры выше или вставьте конспект встречи во вкладке «Из
+        брифа» и нажмите «Подобрать пакет».
       </p>
-    </motion.div>
+    </div>
   );
 }
 
 export function PitchWaitingEmptyState() {
   return (
-    <motion.div
-      key="pitch-empty"
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: 0.2 }}
-      className="rounded-[12px] border border-[#21262F] bg-[#0E1116] p-5 shadow-sm"
-    >
-      <h3 className="text-sm font-semibold text-white">
-        Сводка и письмо КП
+    <div className="ex-sheet p-5">
+      <h3
+        className="text-sm font-semibold"
+        style={{ color: "var(--ink-primary)" }}
+      >
+        Сводка и обращение к клиенту
       </h3>
-      <p className="mt-1.5 text-xs leading-relaxed text-[#8E95A0]">
-        Появятся после расчёта подборки.
+      <p
+        className="mt-1.5 text-xs leading-relaxed"
+        style={{ color: "var(--ink-muted)" }}
+      >
+        Появятся здесь сразу после подбора площадок.
       </p>
-    </motion.div>
+    </div>
   );
 }

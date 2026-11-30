@@ -1,13 +1,14 @@
 import * as React from "react";
-import { Layers, Database } from "lucide-react";
+import { Moon, Sun } from "lucide-react";
 import { useAuthStore, parseManagerDisplayInfo } from "@/store/useAuthStore";
 import {
   useManagerStore,
   type ManagerWorkspaceMode,
 } from "@/store/useManagerStore";
+import { useThemeStore } from "@/store/useThemeStore";
 import { ProducerProfileModal } from "@/components/ui/producer-profile-modal";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import logoImage from "@/assets/images/logo.png";
-import { cn } from "@/lib/utils";
 
 interface ManagerHeaderProps {
   workspaceMode: ManagerWorkspaceMode;
@@ -27,124 +28,94 @@ export function ManagerHeader({
   );
   const isProducerModalOpen = useManagerStore((s) => s.isProducerModalOpen);
   const setProducerModalOpen = useManagerStore((s) => s.setProducerModalOpen);
+  const theme = useThemeStore((s) => s.theme);
+  const toggleTheme = useThemeStore((s) => s.toggleTheme);
 
   return (
-    <header className="sticky top-0 z-30 flex flex-wrap md:flex-nowrap min-h-[67px] md:h-[67px] shrink-0 items-center justify-between gap-x-2 gap-y-2 border-b border-[#1A2026] bg-[#0E1215] px-3 py-2 md:py-0 sm:px-6 shadow-sm">
-      {/* Деликатная бронзово-золотая нить переплёта, отделяющая хедер от контента */}
-      <div className="pointer-events-none absolute bottom-0 left-0 right-0 h-[1px] bg-gradient-to-r from-transparent via-[#7C5A20]/35 to-transparent" />
-
-      <div className="order-1 flex items-center shrink-0">
+    <header
+      className="ex-glass-bar sticky top-0 z-30 shrink-0 border-b"
+      style={{ borderColor: "var(--border-hairline)" }}
+    >
+      <div className="mx-auto flex min-h-[56px] max-w-[1400px] flex-wrap sm:flex-nowrap items-center justify-between gap-x-3 gap-y-2 px-4 py-2 sm:py-0 sm:px-6">
+        {/* Логотип EXEDRA */}
         <button
           type="button"
           onClick={() => onModeChange("matching")}
-          className="flex items-center transition-opacity hover:opacity-90 focus:outline-none cursor-pointer"
+          className="ex-focus-ring order-1 flex items-center rounded-[6px] shrink-0 cursor-pointer"
           title="Подбор клиентам"
         >
           <img
             src={logoImage}
             alt="EXEDRA"
-            className="h-7 sm:h-[34px] w-auto object-contain shrink-0"
-          />
-        </button>
-      </div>
-
-      <nav className="order-3 w-full md:order-2 md:w-auto lg:absolute lg:left-1/2 lg:top-1/2 lg:-translate-x-1/2 lg:-translate-y-1/2 flex items-center justify-center rounded-[8px] border border-[#232931] bg-[#12161A]/90 p-1 gap-1 shadow-inner z-10">
-        {/* Вкладка: Подбор клиентам */}
-        <button
-          type="button"
-          onClick={() => onModeChange("matching")}
-          className={cn(
-            "group relative flex flex-1 md:flex-initial items-center justify-center gap-2 rounded-[6px] px-3 sm:px-3.5 py-1.5 text-xs font-medium whitespace-nowrap select-none cursor-pointer transition-colors duration-150 outline-none",
-            workspaceMode === "matching"
-              ? "bg-[#1A2128] text-white shadow-sm"
-              : "bg-transparent text-[#8E95A0] hover:bg-[#1A2128]/70 hover:text-white"
-          )}
-        >
-          <Layers
-            className={cn(
-              "h-3.5 w-3.5 shrink-0 transition-colors duration-150",
-              workspaceMode === "matching"
-                ? "text-[#E5C378]"
-                : "text-[#8E95A0] group-hover:text-[#E5C378]"
-            )}
-            strokeWidth={1.75}
-          />
-          <span className="transition-colors duration-150">
-            Подбор клиентам
-          </span>
-
-          {/* Золотая светящаяся линия подчеркивания: плавно расходится от центра к краям */}
-          <span
-            className={cn(
-              "absolute bottom-0 left-0 right-0 h-[2.5px] rounded-b-[6px] bg-gradient-to-r from-[#D4AF37] via-[#E5C378] to-[#D4AF37] shadow-[0_0_10px_rgba(229,195,120,0.75)]",
-              "transform origin-center transition-all duration-300 ease-out",
-              workspaceMode === "matching"
-                ? "scale-x-100 opacity-100"
-                : "scale-x-0 opacity-0 pointer-events-none"
-            )}
+            className="ex-logo-mark h-7 w-auto object-contain"
           />
         </button>
 
-        {/* Вкладка: База площадок */}
-        <button
-          type="button"
-          onClick={() => onModeChange("catalog")}
-          className={cn(
-            "group relative flex flex-1 md:flex-initial items-center justify-center gap-2 rounded-[6px] px-3 sm:px-3.5 py-1.5 text-xs font-medium whitespace-nowrap select-none cursor-pointer transition-colors duration-150 outline-none",
-            workspaceMode === "catalog"
-              ? "bg-[#1A2128] text-white shadow-sm"
-              : "bg-transparent text-[#8E95A0] hover:bg-[#1A2128]/70 hover:text-white"
-          )}
+        {/* Центральный сегмент-переключатель контуров */}
+        <nav
+          aria-label="Разделы кабинета"
+          className="order-3 w-full sm:order-2 sm:w-auto flex justify-center"
         >
-          <Database
-            className={cn(
-              "h-3.5 w-3.5 shrink-0 transition-colors duration-150",
-              workspaceMode === "catalog"
-                ? "text-[#E5C378]"
-                : "text-[#8E95A0] group-hover:text-[#E5C378]"
-            )}
-            strokeWidth={1.75}
+          <SegmentedControl
+            value={workspaceMode}
+            options={[
+              { value: "matching", label: "Подбор клиентам" },
+              { value: "catalog", label: "База площадок" },
+            ]}
+            onChange={onModeChange}
+            layoutId="managerHeaderModePill"
+            size="md"
+            ariaLabel="Режим кабинета менеджера"
           />
-          <span className="transition-colors duration-150">
-            База площадок
-          </span>
+        </nav>
 
-          {/* Золотая светящаяся линия подчеркивания: плавно расходится от центра к краям */}
-          <span
-            className={cn(
-              "absolute bottom-0 left-0 right-0 h-[2.5px] rounded-b-[6px] bg-gradient-to-r from-[#D4AF37] via-[#E5C378] to-[#D4AF37] shadow-[0_0_10px_rgba(229,195,120,0.75)]",
-              "transform origin-center transition-all duration-300 ease-out",
-              workspaceMode === "catalog"
-                ? "scale-x-100 opacity-100"
-                : "scale-x-0 opacity-0 pointer-events-none"
+        {/* Правая зона: тихий переключатель Light / Dark + профиль куратора */}
+        <div className="order-2 sm:order-3 flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={
+              theme === "light"
+                ? "Включить тёмную тему"
+                : "Включить светлую тему"
+            }
+            title={
+              theme === "light" ? "Тёмная тема кабинета" : "Светлая тема кабинета"
+            }
+            className="ex-btn-ghost ex-focus-ring flex h-8 w-8 items-center justify-center cursor-pointer"
+          >
+            {theme === "light" ? (
+              <Moon className="h-3.5 w-3.5" strokeWidth={1.85} />
+            ) : (
+              <Sun className="h-3.5 w-3.5" strokeWidth={1.85} />
             )}
-          />
-        </button>
-      </nav>
+          </button>
 
-      <div className="order-2 md:order-3 flex items-center gap-2 sm:gap-2.5 ml-auto md:ml-0">
-        {/* Профиль авторизованного куратора */}
-        <button
-          type="button"
-          onClick={() => setProducerModalOpen(true)}
-          className="group flex items-center gap-2.5 rounded-[8px] p-1 transition-opacity hover:opacity-90 focus:outline-none"
-          title="Профиль куратора и выход из аккаунта"
-        >
-          <div className="flex h-7 w-7 items-center justify-center rounded-[6px] border border-[#7C5A20]/60 bg-[#161B21] text-[11px] font-bold text-white tabular-nums shadow-sm group-hover:border-[#E5C378] group-hover:text-[#E5C378] transition-colors">
-            {currentProducer.initials}
-          </div>
-          <div className="hidden sm:block text-left">
-            <span className="block text-xs font-semibold leading-tight text-white group-hover:text-[#E5C378] transition-colors">
+          <button
+            type="button"
+            onClick={() => setProducerModalOpen(true)}
+            className="ex-btn-ghost ex-focus-ring flex items-center gap-2 px-1.5 py-1 cursor-pointer"
+            title="Профиль куратора и выход из аккаунта"
+          >
+            <div
+              className="flex h-7 w-7 items-center justify-center rounded-[6px] text-xs font-semibold tabular-nums shrink-0"
+              style={{
+                backgroundColor: "var(--bg-well)",
+                color: "var(--ink-primary)",
+              }}
+            >
+              {currentProducer.initials}
+            </div>
+            <span
+              className="hidden md:inline text-xs font-medium"
+              style={{ color: "var(--ink-primary)" }}
+            >
               {currentProducer.displayName}
             </span>
-            <span className="block font-serif italic text-[11px] text-[#8E95A0] leading-tight group-hover:text-[#E5C378]/80 transition-colors">
-              {currentProducer.roleLabel}
-            </span>
-          </div>
-        </button>
+          </button>
+        </div>
       </div>
 
-      {/* Модальное окно терминала продюсера */}
       <ProducerProfileModal
         isOpen={isProducerModalOpen}
         onClose={() => setProducerModalOpen(false)}
