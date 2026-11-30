@@ -145,7 +145,21 @@ _B2B_STRONG_OVERRIDE_RE = re.compile(
     re.IGNORECASE,
 )
 _B2B_OVERRIDE_RE = re.compile(
-    r"(?:форум|конференц|девелоп|строит|архитект|дизайн|интерьер|урбан|\bb2b\b|саммит|конгресс|промышлен)",
+    r"(?:форум|конференц|девелоп|строит|архитект|проектирован|градостроит|"
+    r"урбан|инженерн|недвижимост|застройщ|\bb2b\b|саммит|конгресс|промышлен)",
+    re.IGNORECASE,
+)
+_CONSTRUCTION_ARCH_DOMAIN_RE = re.compile(
+    r"(?:строительств|стройк|стройматериал|строит\w*|застройщ|девелоп|недвижимост|"
+    r"архитект|проектирован|урбанист|градостроит|инженерн|\bжкх\b|\bкрт\b|\bижс\b|"
+    r"\bbim\b|\bтим\b|проптех|proptech|фасад|кровл|бетон|металлоконструкц|"
+    r"дорожн|инфраструктур|мастер[\s\-]план)",
+    re.IGNORECASE,
+)
+_OFFTOPIC_INDUSTRY_RE = re.compile(
+    r"(?:интерьер|мебел|декор|текстил|ювелир|\bмод[аы]\b|космет|стоматолог|"
+    r"медицин|\bфарм|ветеринар|\bагро|сельхоз|свадеб|кулинар|гастроном|"
+    r"туризм|охот|рыбалк|детск|игрушк)",
     re.IGNORECASE,
 )
 _GENERIC_CARD_LINK_TEXTS: frozenset[str] = frozenset(
@@ -254,19 +268,14 @@ CUSTOMER_SOURCES_REGISTRY: tuple[CustomerSourceConfig, ...] = (
         ),
         card_url_patterns=_EXPOMAP_CARD_PATTERNS,
         exclude_url_patterns=_EXPOMAP_EXCLUDE_PATTERNS,
-    ),
-    CustomerSourceConfig(
-        source_key="expomap_design",
-        display_name="Expomap — Дизайн",
-        catalog_urls=("https://expomap.ru/expo/theme/mebel-inter-er-dekor/country/russia/",),
-        card_url_patterns=_EXPOMAP_CARD_PATTERNS,
-        exclude_url_patterns=_EXPOMAP_EXCLUDE_PATTERNS,
+        b2b_filter_enabled=False,
     ),
     CustomerSourceConfig(
         source_key="architime",
         display_name="ARCHITIME",
         catalog_urls=("https://www.architime.ru/lecturexibition.htm",),
         card_url_patterns=(r"^https?://(?:www\.)?architime\.ru/activity/202\d/[a-z0-9_\-]+\.htm$",),
+        b2b_filter_enabled=True,
         encoding="windows-1251",
     ),
     CustomerSourceConfig(
@@ -274,6 +283,7 @@ CUSTOMER_SOURCES_REGISTRY: tuple[CustomerSourceConfig, ...] = (
         display_name="Архи.ру",
         catalog_urls=("https://archi.ru/events",),
         card_url_patterns=(r"^https?://(?:www\.)?archi\.ru/events/\d+/[a-z0-9_\-]+",),
+        b2b_filter_enabled=True,
         use_jina_reader=True,
     ),
     CustomerSourceConfig(
@@ -281,28 +291,8 @@ CUSTOMER_SOURCES_REGISTRY: tuple[CustomerSourceConfig, ...] = (
         display_name="Хелпинвер",
         catalog_urls=("https://helpinver.com/events/",),
         card_url_patterns=(r"^https?://(?:www\.)?helpinver\.com/events/[a-z0-9_\-]+(?:\.php)?/?$",),
-        required_cookies=(("beget", "begetok"),),
-    ),
-    CustomerSourceConfig(
-        source_key="archdialog",
-        display_name="АрхДиалог (Timepad)",
-        catalog_urls=("https://archdialog.timepad.ru/events/",),
-        card_url_patterns=(r"^https?://archdialog\.timepad\.ru/event/\d+/?$",),
-        adapter_type="manual_only",
-        is_enabled=False,
-    ),
-    CustomerSourceConfig(
-        source_key="design_mate",
-        display_name="Design Mate",
-        catalog_urls=(
-            "https://design-mate.ru/read/go",
-            "https://design-mate.ru/zen",
-        ),
-        card_url_patterns=(
-            r"^https?://(?:www\.)?design-mate\.ru/go/[a-z0-9_\-]+/[a-z0-9_\-]+/?$",
-            r"^https?://(?:www\.)?design-mate\.ru/read/megapolis/[a-z0-9_\-]+/?$",
-        ),
         b2b_filter_enabled=True,
+        required_cookies=(("beget", "begetok"),),
     ),
     CustomerSourceConfig(
         source_key="votkuda",
@@ -311,15 +301,6 @@ CUSTOMER_SOURCES_REGISTRY: tuple[CustomerSourceConfig, ...] = (
         card_url_patterns=(r"^https?://(?:www\.)?votkuda\.ru/event/[a-z0-9_\-]+/?$",),
         b2b_filter_enabled=True,
         max_urls_per_run=5,
-    ),
-    CustomerSourceConfig(
-        source_key="archdaily",
-        display_name="ArchDaily",
-        catalog_urls=("https://www.archdaily.com/tag/events.xml",),
-        card_url_patterns=(r"^https?://(?:www\.)?archdaily\.com/\d+/[a-z0-9\-]+/?$",),
-        adapter_type="rss",
-        b2b_filter_enabled=True,
-        russia_online_only=True,
     ),
 )
 
@@ -638,7 +619,7 @@ def _passes_russia_online_geo(
     *,
     allow_global_online: bool = True,
 ) -> bool:
-    """Фильтр РФ/онлайн для англоязычных/смешанных RSS-лент (для archdaily — строго только РФ)."""
+    """Фильтр РФ/онлайн для англоязычных и смешанных RSS-лент."""
     combined = f"{title} {description} {category}".strip()
     if not combined:
         return False
@@ -655,12 +636,16 @@ def _passes_russia_online_geo(
 
 def _is_obvious_b2c(text: str) -> bool:
     """
-    0-токенный pre-filter: отсекает очевидный B2C.
+    0-токенный pre-filter: отсекает очевидный B2C и непрофильные отрасли
+    (интерьер/мебель/декор/медицина/мода/агро/туризм/детские и т.п.), если в тексте
+    отсутствуют строительно-архитектурные доменные маркеры.
     Возрастной тег 0+/3+/4+/6+/12+ отменяется только строгими B2B-маркерами
-    (форум/конференц/саммит/конгресс/b2b), а не общими словами вроде 'дизайн'.
+    (форум/конференц/саммит/конгресс/b2b).
     """
     if not text:
         return False
+    if _OFFTOPIC_INDUSTRY_RE.search(text) and not _CONSTRUCTION_ARCH_DOMAIN_RE.search(text):
+        return True
     if _B2C_AGE_RE.search(text):
         return not _B2B_STRONG_OVERRIDE_RE.search(text)
     if _B2C_KEYWORDS_RE.search(text):
@@ -907,7 +892,7 @@ def extract_discovery_candidates(
     2. Применяет card_url_patterns или Вариант А авто-экстрактор (если card_url_patterns пуст).
     3. Применяет exclude_url_patterns после позитивных правил.
     4. Объединяет дубликаты одного dedup_key с выбором самого информативного title/snippet (порядок первого появления).
-    5. Применяет гео-фильтр (для RSS с russia_online_only=True; для archdaily — строго РФ) и 0-токенный B2C pre-filter.
+    5. Применяет гео-фильтр (для RSS с russia_online_only=True) и 0-токенный строительно-архитектурный B2C/off-topic pre-filter.
     """
     if not raw_content or not raw_content.strip():
         return DiscoveryResult()
@@ -968,7 +953,6 @@ def extract_discovery_candidates(
     candidates: list[DiscoveredCandidate] = []
     rejected_b2c = 0
     rejected_geo = 0
-    allow_global_online = source.source_key != "archdaily"
 
     for norm_url, item in merged_by_key.values():
         if (
@@ -978,7 +962,7 @@ def extract_discovery_candidates(
                 item.title,
                 item.snippet,
                 item.category,
-                allow_global_online=allow_global_online,
+                allow_global_online=True,
             )
         ):
             rejected_geo += 1
@@ -990,11 +974,7 @@ def extract_discovery_candidates(
                 rejected_b2c += 1
                 continue
 
-        is_digest = (
-            item.is_digest
-            or source.adapter_type == "html_digest"
-            or "/read/megapolis/" in norm_url.lower()
-        )
+        is_digest = item.is_digest or source.adapter_type == "html_digest"
         candidates.append(
             DiscoveredCandidate(
                 url=norm_url,

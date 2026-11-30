@@ -449,7 +449,7 @@ async def _ingest_source_candidates(
                         source_url=card_url,
                         extra_warnings=dossier.warnings,
                         enforce_russia_online=src.russia_online_only,
-                        allow_global_online=(src.source_key != "archdaily"),
+                        allow_global_online=True,
                         reject_past=True,
                         extra_source_urls=dossier.source_urls,
                     )
