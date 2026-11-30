@@ -40,6 +40,7 @@ from app.services.scraper.ingestion import (
     MAX_DOSSIER_CHARS,
     DataQualityStatus,
     EventRejectedError,
+    evaluate_event_completeness,
     evaluate_event_quality,
     evaluate_event_quality_gate,
     find_duplicate_event,
@@ -64,6 +65,9 @@ from app.services.scraper.ingestion import (
 )
 from app.services.scraper.ingestion import (
     _populate_faq_cache as _populate_faq_cache,
+)
+from app.services.scraper.ingestion import (
+    _sanitize_extracted_tariffs as _sanitize_extracted_tariffs,
 )
 from app.services.scraper.ingestion import (
     _sync_event_chunks as _sync_event_chunks,
@@ -162,6 +166,7 @@ __all__ = [
     "collect_event_dossier",
     "collect_event_dossiers",
     "ensure_builtin_scraper_sources",
+    "evaluate_event_completeness",
     "evaluate_event_quality",
     "evaluate_event_quality_gate",
     "extract_discovery_candidates",

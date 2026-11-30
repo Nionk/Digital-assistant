@@ -11,12 +11,13 @@ import httpx
 from instructor.core import InstructorError
 from openai import APIError
 from rapidfuzz import fuzz
-from sqlalchemy import and_, delete, func, select
+from sqlalchemy import and_, delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.constants import CITY_ALIASES, normalize_city
+from app.core.constants import CITY_ALIASES, FAQ_QUICK_CHIPS, normalize_city
 from app.models.models import Event, EventChunk, EventTariff, LLMCache, SelectionItem
-from app.schemas.event_ingestion import EventIngestionSchema
+from app.schemas.event_ingestion import EventIngestionSchema, TariffExtracted
+from app.schemas.manager import TariffOptionOut
 from app.services.scraper.pdf_reader import VisionOCRProviderProtocol
 
 logger = logging.getLogger(__name__)
@@ -129,30 +130,110 @@ async def _sync_event_chunks(
         )
 
 
+_COMPLETENESS_GATE_WARNING_CODES: frozenset[str] = frozenset(
+    {
+        "no_tariffs_extracted",
+        "no_priced_tariffs",
+        "missing_city_for_offline_event",
+        "summary_too_short",
+        "regulation_markdown_too_short",
+    }
+)
+
+
+def _extract_tariff_price(tariff: EventTariff | TariffExtracted | TariffOptionOut) -> float | None:
+    if isinstance(tariff, (EventTariff, TariffExtracted)):
+        return tariff.base_price
+    return tariff.price
+
+
+def evaluate_event_completeness(
+    *,
+    summary: str | None,
+    regulation_md: str | None,
+    tariffs: Sequence[EventTariff | TariffExtracted | TariffOptionOut],
+    is_online: bool,
+    city: str | None,
+    venue: str | None,
+    themes: Sequence[str] | None,
+    source_urls: Sequence[str] | None,
+    extra_warnings: Sequence[str] = (),
+) -> tuple[DataQualityStatus, list[str], int, list[str]]:
+    """
+    Единый детерминированный калькулятор полноты карточки мероприятия (0..7 незаполненных полей).
+    Требует наличия хотя бы одного тарифа с известной стоимостью (base_price IS NOT NULL) для статуса ready.
+    Возвращает кортеж (data_status, warnings, missing_fields_count, missing_fields_labels).
+    """
+    gate_failures: list[str] = []
+    missing_labels: list[str] = []
+
+    has_any_tariffs = len(tariffs) > 0
+    has_priced_tariffs = any(_extract_tariff_price(t) is not None for t in tariffs)
+    if not has_priced_tariffs:
+        gate_failures.append("no_tariffs_extracted" if not has_any_tariffs else "no_priced_tariffs")
+        missing_labels.append("Нет тарифов с известной стоимостью")
+
+    if not is_online and not (city and city.strip()):
+        gate_failures.append("missing_city_for_offline_event")
+        missing_labels.append("Не указан город проведения")
+
+    if len((summary or "").strip()) < 250:
+        gate_failures.append("summary_too_short")
+        missing_labels.append("Неполное описание концепции")
+
+    if len((regulation_md or "").strip()) < 600:
+        gate_failures.append("regulation_markdown_too_short")
+        missing_labels.append("Недостаточно подробный регламент")
+
+    if not is_online and not (venue and venue.strip()):
+        missing_labels.append("Не указана площадка / адрес")
+
+    if not [t for t in (themes or []) if str(t).strip()]:
+        missing_labels.append("Не указаны отраслевые тематики")
+
+    if not [u for u in (source_urls or []) if str(u).strip()]:
+        missing_labels.append("Нет ссылки на первоисточник")
+
+    preserved_extra = [
+        w
+        for w in extra_warnings
+        if w and w not in _COMPLETENESS_GATE_WARNING_CODES
+    ]
+    warnings: list[str] = list(dict.fromkeys([*preserved_extra, *gate_failures]))
+    data_status: DataQualityStatus = "needs_enrichment" if gate_failures else "ready"
+    return data_status, warnings, len(missing_labels), missing_labels
+
+
 def evaluate_event_quality(
     *,
     summary: str,
     regulation_md: str,
-    has_tariffs: bool,
+    has_priced_tariffs: bool,
+    has_any_tariffs: bool | None = None,
     is_online: bool,
     city: str | None,
     extra_warnings: Sequence[str] = (),
 ) -> tuple[DataQualityStatus, list[str]]:
     """
     Оценивает полноту карточки по итоговым (объединенным) полям в базе данных.
+    Требует наличия хотя бы одного тарифа с известной ценой (has_priced_tariffs=True).
     Возвращает кортеж (status: 'ready' | 'needs_enrichment', warnings: list[str]).
     """
     gate_failures: list[str] = []
-    if len(summary.strip()) < 250:
-        gate_failures.append("summary_too_short")
-    if len(regulation_md.strip()) < 600:
-        gate_failures.append("regulation_markdown_too_short")
-    if not has_tariffs:
-        gate_failures.append("no_tariffs_extracted")
-    if not is_online and not city:
+    if not has_priced_tariffs:
+        any_tariffs = has_priced_tariffs if has_any_tariffs is None else has_any_tariffs
+        gate_failures.append("no_priced_tariffs" if any_tariffs else "no_tariffs_extracted")
+    if not is_online and not (city and city.strip()):
         gate_failures.append("missing_city_for_offline_event")
+    if len((summary or "").strip()) < 250:
+        gate_failures.append("summary_too_short")
+    if len((regulation_md or "").strip()) < 600:
+        gate_failures.append("regulation_markdown_too_short")
 
-    warnings: list[str] = list(dict.fromkeys([*extra_warnings, *gate_failures]))
+    preserved_extra = [
+        w for w in extra_warnings if w and w not in _COMPLETENESS_GATE_WARNING_CODES
+    ]
+    warnings: list[str] = list(dict.fromkeys([*preserved_extra, *gate_failures]))
     status: DataQualityStatus = "needs_enrichment" if gate_failures else "ready"
     return status, warnings
 
@@ -160,15 +241,19 @@ def evaluate_event_quality(
 def evaluate_event_quality_gate(
     schema: EventIngestionSchema,
 ) -> tuple[DataQualityStatus, list[str]]:
-    """Совместимая обертка над evaluate_event_quality для работы с исходной Pydantic-схемой."""
-    return evaluate_event_quality(
+    """Совместимая обертка над evaluate_event_completeness для работы с исходной Pydantic-схемой."""
+    status, warnings, _, _ = evaluate_event_completeness(
         summary=schema.summary,
         regulation_md=schema.full_regulation_markdown,
-        has_tariffs=bool(schema.tariffs),
+        tariffs=schema.tariffs,
         is_online=schema.is_online,
         city=schema.city,
+        venue=schema.venue,
+        themes=schema.themes,
+        source_urls=(),
         extra_warnings=schema.missing_data_warnings,
     )
+    return status, warnings
 
 
 def _clean_title_for_comparison(title: str) -> str:
@@ -216,6 +301,66 @@ async def find_duplicate_event(
     return None
 
 
+def _has_explicit_currency_for_amount(raw_text: str, amount: float) -> bool:
+    """Проверяет, встречается ли сумма в тексте досье с явным валютным маркером (₽/руб/rub)."""
+    int_val = round(amount)
+    digits = str(int_val)
+    if len(digits) == 4:
+        num_pat = rf"{digits[0]}[\s\u00a0]?{digits[1:]}"
+    else:
+        num_pat = re.escape(digits)
+    pattern = re.compile(
+        rf"(?<!\d){num_pat}(?:[.,]\d{{1,2}})?\s*(?:₽|руб(?:лей|ля|ль|\.)?|rub\b)",
+        re.IGNORECASE,
+    )
+    return bool(pattern.search(raw_text))
+
+
+def _sanitize_extracted_tariffs(
+    schema: EventIngestionSchema,
+    raw_dossier_text: str,
+) -> tuple[EventIngestionSchema, list[str]]:
+    """
+    Детерминированная пост-проверка извлеченных LLM тарифов:
+    - 0 < base_price < 500 -> предупреждение 'suspicious_low_tariff_price'
+      (вероятно, потерян множитель «тыс.» или попала площадь стенда в м²);
+    - 2024 <= base_price <= 2035 без явного совпадения суммы с валютным маркером (₽|руб|rub)
+      в тексте досье -> обнуляем цену в None и добавляем 'suspicious_year_as_price'.
+    """
+    if not schema.tariffs:
+        return schema, []
+
+    warnings: list[str] = []
+    updated_tariffs: list[TariffExtracted] = []
+    changed = False
+
+    for tariff in schema.tariffs:
+        price = tariff.base_price
+        if price is None or price == 0.0:
+            updated_tariffs.append(tariff)
+            continue
+
+        if 0.0 < price < 500.0:
+            warnings.append("suspicious_low_tariff_price")
+            updated_tariffs.append(tariff)
+            continue
+
+        if 2024.0 <= price <= 2035.0 and not _has_explicit_currency_for_amount(
+            raw_dossier_text, price
+        ):
+            warnings.append("suspicious_year_as_price")
+            updated_tariffs.append(tariff.model_copy(update={"base_price": None}))
+            changed = True
+            continue
+
+        updated_tariffs.append(tariff)
+
+    dedup_warnings = list(dict.fromkeys(warnings))
+    if changed:
+        return schema.model_copy(update={"tariffs": updated_tariffs}), dedup_warnings
+    return schema, dedup_warnings
+
+
 async def _extract_structured_event_via_llm(raw_dossier_text: str) -> EventIngestionSchema:
     """Вызывает LLM-3 через Instructor для извлечения EventIngestionSchema из сырого текста досье."""
     import app.services.scraper as scraper_pkg
@@ -224,19 +369,31 @@ async def _extract_structured_event_via_llm(raw_dossier_text: str) -> EventInges
         raise RuntimeError("LLM_API_KEY не задан для извлечения карточки мероприятия.")
 
     today_str = _get_app_today().isoformat()
+    faq_questions_prompt = ", ".join(f"'{q}'" for q in FAQ_QUICK_CHIPS)
     system_prompt = (
         f"Сегодняшняя дата: {today_str}.\n"
-        "Ты — аналитик базы знаний B2B-мероприятий. Извлеки из текста структурированную карточку "
+        "Ты — аналитик базы знаний B2B-мероприятий в сфере строительства, девелопмента, недвижимости, "
+        "инженерии, архитектуры и проектирования. Извлеки из текста структурированную карточку "
         "события по схеме EventIngestionSchema: официальное название, формат, город (или null для онлайн), "
         "страну проведения country (например, 'Россия' для российских городов или фактическую зарубежную страну; "
         "для глобальных онлайн-вебинаров без привязки к стране — null), "
         "даты проведения, содержательное summary (250-850 символов), максимально подробный full_regulation_markdown "
         "(сохраняй конкретные факты без сокращений: программу, аудиторию и статистику участников, требования к посетителям/участникам, "
-        "спикеров и VIP-гостей, партнеров/СМИ, условия участия и стендов, контакты и материалы из PDF), "
-        "все тарифы и 3 ответа faq_cache строго по вопросам: "
-        "'Что входит в рекомендованный тариф?', "
-        "'Какие условия раннего бронирования и дедлайны?', "
-        "'Формат участия и требования к спикеру'."
+        "спикеров и VIP-гостей, условия оплаты/отмены/замены участника, партнеров/СМИ, условия участия и стендов, контакты и материалы из PDF), "
+        "все тарифы и 4 ответа faq_cache строго по вопросам: "
+        f"{faq_questions_prompt}.\n"
+        "СТРОГИЕ ПРАВИЛА ИЗВЛЕЧЕНИЯ ТАРИФОВ:\n"
+        "1) Маппинг ролей participation_role: "
+        "'delegate' = посетитель / слушатель / делегат / обычный билет; "
+        "'speaker' = спикер / докладчик / выступление; "
+        "'sponsor' = стенд / экспонент / спонсор / партнёр.\n"
+        "2) Никогда не путай годы проведения (2025, 2026, 2027) и площадь стенда (9 м², 18 м², 24 кв.м) со стоимостью.\n"
+        "3) Строго учитывай разрядность: «тыс. руб.» / «т.р.» = ×1000 (например, 90 тыс. руб. -> 90000.0), "
+        "«млн руб.» = ×1000000.\n"
+        "4) Если указано «бесплатно / вход свободный / 0 ₽» для посетителей и, например, «90 000 руб.» для спикеров — "
+        "создай ДВА отдельных тарифа ('delegate' с base_price=0.0 и 'speaker' с base_price=90000.0).\n"
+        "5) Если цена указана «по запросу» или не названа — ставь base_price=null. "
+        "Если указано «+ НДС» / «без НДС» — ставь is_vat_included=false и передавай цену без НДС (пересчёт выполнит валидатор)."
     )
     try:
         async with scraper_pkg.LLM_SEMAPHORE:
@@ -262,19 +419,21 @@ async def _sync_event_tariffs(
     session: AsyncSession,
     event_obj: Event,
     schema: EventIngestionSchema,
-) -> None:
+) -> list[EventTariff]:
     """
     Выполняет детерминированный UPSERT тарифов мероприятия.
     Предотвращает каскадный сброс recommended_tariff_id=NULL в selection_items
     при обогащении карточки из дополнительного источника.
+    Возвращает актуальный список тарифов события.
     """
-    if not schema.tariffs:
-        return
-
     existing_tariffs_res = await session.execute(
         select(EventTariff).where(EventTariff.event_id == event_obj.id)
     )
-    existing_tariffs = list(existing_tariffs_res.scalars().all())
+    existing_tariffs = [
+        t for t in existing_tariffs_res.scalars().all() if isinstance(t, EventTariff)
+    ]
+    if not schema.tariffs:
+        return existing_tariffs
 
     # Тарифы, на которые ссылаются активные элементы подборок клиентов
     ref_stmt = (
@@ -292,6 +451,7 @@ async def _sync_event_tariffs(
 
     tariffs_by_key = {key_fn(t.participation_role, t.tariff_name): t for t in existing_tariffs}
     seen_keys: set[tuple[str, str]] = set()
+    active_rows: list[EventTariff] = []
 
     for t_in in schema.tariffs:
         k = key_fn(t_in.participation_role, t_in.tariff_name)
@@ -300,19 +460,25 @@ async def _sync_event_tariffs(
         if row is None:
             row = EventTariff(event_id=event_obj.id)
             session.add(row)
+            tariffs_by_key[k] = row
 
         row.tariff_name = t_in.tariff_name
         row.participation_role = t_in.participation_role
         row.base_price = t_in.base_price
-        row.early_bird_price = t_in.early_bird_price
-        row.early_bird_deadline = t_in.early_bird_deadline
         row.is_vat_included = t_in.is_vat_included
         row.included_benefits = t_in.included_benefits
+        if row not in active_rows:
+            active_rows.append(row)
 
     # Удаляем только те старые тарифы, которые не найдены в новом источнике И на которые нет ссылок из подборок
-    for k, row in tariffs_by_key.items():
-        if k not in seen_keys and row.id not in referenced_ids:
-            await session.delete(row)
+    for k, row in list(tariffs_by_key.items()):
+        if k not in seen_keys:
+            if row.id not in referenced_ids:
+                await session.delete(row)
+            else:
+                active_rows.append(row)
+
+    return active_rows
 
 
 async def _populate_faq_cache(
@@ -330,7 +496,7 @@ async def _populate_faq_cache(
         q_low = faq.question.lower()
         if any(
             kw in q_low
-            for kw in ("что входит", "входит в тариф", "рекомендованный тариф", "раннего бронирования", "early bird")
+            for kw in ("что входит", "входит в тариф", "рекомендованный тариф")
         ):
             continue
         ans_lower = (faq.answer or "").strip().lower()
@@ -545,15 +711,23 @@ async def ingest_event_from_text(
     reject_past: bool = False,
     skip_archived: bool | None = None,
     extra_source_urls: Sequence[str] = (),
+    target_event_id: int | None = None,
 ) -> Event:
     """
     Полный цикл извлечения и обогащения карточки мероприятия.
+    При переданном target_event_id мержит данные строго в указанное событие (без fuzzy-дедупликации).
     Внимание: метод выполняет flush(), но не делает commit(). Управлением транзакцией владеет вызывающий код.
     """
     import app.services.scraper as scraper_pkg
 
     if not raw_dossier_text or not raw_dossier_text.strip():
         raise ValueError("Передан пустой текст досье для извлечения карточки мероприятия.")
+
+    explicit_target: Event | None = None
+    if target_event_id is not None:
+        explicit_target = await session.get(Event, target_event_id)
+        if explicit_target is None:
+            raise LookupError(f"Мероприятие с ID={target_event_id} не найдено.")
 
     dossier_to_parse = raw_dossier_text.strip()
     collected_warnings = list(extra_warnings)
@@ -562,6 +736,9 @@ async def ingest_event_from_text(
         collected_warnings.append("dossier_truncated_before_llm")
 
     schema = await _extract_structured_event_via_llm(dossier_to_parse)
+    schema, tariff_sanitize_warnings = _sanitize_extracted_tariffs(schema, dossier_to_parse)
+    collected_warnings.extend(tariff_sanitize_warnings)
+
     detailed_regulation_md = _build_detailed_regulation_markdown(
         schema.full_regulation_markdown,
         dossier_to_parse,
@@ -590,7 +767,11 @@ async def ingest_event_from_text(
     emb_text = f"{schema.canonical_title}. {schema.summary}. Темы: {', '.join(schema.themes)}"
     embedding_vec = await scraper_pkg.get_embedding(emb_text)
 
-    existing = await scraper_pkg.find_duplicate_event(session, schema)
+    if explicit_target is not None:
+        existing: Event | None = explicit_target
+    else:
+        existing = await scraper_pkg.find_duplicate_event(session, schema)
+
     should_skip_archived = reject_past if skip_archived is None else skip_archived
     if existing is not None and existing.data_status == "archived" and should_skip_archived:
         raise EventRejectedError(
@@ -599,7 +780,6 @@ async def ingest_event_from_text(
         )
 
     was_created = existing is None
-    was_ready = existing is not None and existing.data_status == "ready"
     if existing is not None:
         await scraper_pkg.invalidate_rag_cache(session, existing.id)
         event_obj = existing
@@ -633,31 +813,26 @@ async def ingest_event_from_text(
         session.add(event_obj)
         await session.flush()
 
-    await _sync_event_tariffs(session, event_obj, schema)
+    current_tariffs = await _sync_event_tariffs(session, event_obj, schema)
     await _sync_event_chunks(session, event_obj, event_obj.full_regulation_markdown or "")
     await _populate_faq_cache(session, event_obj, schema)
 
-    tariffs_count_res = await session.execute(
-        select(func.count(EventTariff.id)).where(EventTariff.event_id == event_obj.id)
-    )
-    tariffs_count = tariffs_count_res.scalar() or 0
     all_warnings = [*collected_warnings, *schema.missing_data_warnings]
 
-    data_status, warnings = evaluate_event_quality(
+    data_status, warnings, _, _ = evaluate_event_completeness(
         summary=event_obj.summary,
         regulation_md=event_obj.full_regulation_markdown or "",
-        has_tariffs=tariffs_count > 0,
-        is_online=event_obj.is_online,
+        tariffs=current_tariffs,
+        is_online=bool(event_obj.is_online),
         city=event_obj.city,
+        venue=event_obj.venue,
+        themes=event_obj.themes,
+        source_urls=event_obj.source_urls,
         extra_warnings=all_warnings,
     )
-    if was_ready and data_status == "needs_enrichment":
-        event_obj.data_status = "ready"
-        event_obj.is_active = True
-    else:
-        event_obj.data_status = data_status
-        event_obj.missing_data_warnings = warnings
-        event_obj.is_active = data_status == "ready"
+    event_obj.data_status = data_status
+    event_obj.missing_data_warnings = warnings
+    event_obj.is_active = data_status == "ready"
 
     await session.flush()
     event_obj._was_created_in_ingest = was_created  # type: ignore[attr-defined]
@@ -712,10 +887,12 @@ async def ingest_smart_event(
     raw_text: str | None = None,
     pdf_bytes: bytes | None = None,
     vision_ocr: VisionOCRProviderProtocol | None = None,
+    target_event_id: int | None = None,
 ) -> Event:
     """
     Универсальный 3-режимный умный импорт и обогащение события (get_data.md раздел 6, Способ А):
     объединяет данные из внешнего URL, вставленного текста и/или PDF-брошюры.
+    При переданном target_event_id обогащает строго указанное событие (без fuzzy-дедупликации).
     """
     import app.services.scraper as scraper_pkg
 
@@ -758,6 +935,7 @@ async def ingest_smart_event(
         raw_dossier_text="\n\n".join(dossier_parts),
         source_url=source_url.strip() if source_url else None,
         extra_warnings=extra_warnings,
+        target_event_id=target_event_id,
     )
     await session.commit()
     return event_obj
