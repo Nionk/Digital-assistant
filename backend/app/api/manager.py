@@ -13,9 +13,11 @@ from fastapi import (
     Form,
     HTTPException,
     Query,
+    Response,
     UploadFile,
     status,
 )
+from fastapi.responses import FileResponse
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -25,6 +27,7 @@ from app.core.database import async_session_maker, get_async_session
 from app.core.security import CurrentManagerDep
 from app.models.models import (
     Event,
+    EventDocument,
     EventTariff,
     ScraperRun,
     ScraperSeenUrl,
@@ -36,9 +39,12 @@ from app.schemas.manager import (
     ClientUpdateIn,
     ClientWorkspaceOut,
     EventArchiveOut,
+    EventCreateManualIn,
+    EventDetailOut,
     EventRefreshIn,
     EventRefreshOut,
     EventRefreshStatusOut,
+    EventUpdateIn,
     EventUploadOut,
     GeneratePitchIn,
     GeneratePitchOut,
@@ -69,19 +75,27 @@ from app.services.manager_workspace import (
     ManagerEventFormat,
     WorkspaceNotFoundError,
     WorkspaceValidationError,
+    create_event_manual,
     create_manager_client,
     generate_selection_pitch_workspace,
     get_client_workspace,
+    get_event_detail,
     get_selection_activity_summary,
     list_catalog_events,
     list_manager_clients_dashboard,
     normalize_data_status,
     publish_selection_workspace,
     reply_to_client_question_workspace,
+    update_event_manual,
     update_manager_client,
     verify_client_owned_by_manager,
 )
 from app.services.matcher import run_client_matching_pipeline
+from app.services.pdf_storage import (
+    delete_document_disk_file,
+    resolve_document_disk_path,
+    save_event_pdf_document,
+)
 from app.services.rag import invalidate_rag_cache
 from app.services.scraper import (
     CaptchaBlockedError,
@@ -159,10 +173,9 @@ async def _validate_public_catalog_urls(urls: list[str]) -> None:
 @router.get(
     "/clients",
     response_model=ManagerDashboardOut,
-    summary="Список клиентов менеджера и алерты горящих дедлайнов Early Bird",
+    summary="Список закрепленных за менеджером клиентов",
     description=(
-        "Возвращает список закрепленных за менеджером клиентов со статусами их последних подборок "
-        "и панель срочных алертов по мероприятиям с активными скидками раннего бронирования (Early Bird)."
+        "Возвращает список закрепленных за менеджером клиентов со статусами их последних подборок."
     ),
 )
 async def get_manager_clients(
@@ -171,8 +184,7 @@ async def get_manager_clients(
     include_archived: bool = False,
 ) -> ManagerDashboardOut:
     """
-    Загружает из БД клиентов менеджера, статус их последней подборки (selections)
-    и ближайшие горящие дедлайны скидок Early Bird из таблицы event_tariffs.
+    Загружает из БД клиентов менеджера и статус их последней подборки (selections).
     """
     try:
         return await list_manager_clients_dashboard(
@@ -264,11 +276,11 @@ async def get_client_workspace_endpoint(
 @router.post(
     "/clients/{client_id}/match",
     response_model=MatchResponseOut,
-    summary="Извлечение профиля из заметки (NER), сборка 2 вариантов пакетов и генерация черновика КП",
+    summary="Извлечение профиля из заметки (NER), сборка базового пакета с альтернативами и черновика КП",
     description=(
-        "Выполняет полный цикл интеллектуального подбора (D-06 + D-07): извлекает параметры из сырой заметки, "
-        "ранжирует кандидатов через гибридный поиск (pgvector + FTS RRF), собирает 2 варианта пакета "
-        "и бонусный слот 'Цена по запросу', генерирует текст КП и сохраняет черновик в БД."
+        "Выполняет полный цикл интеллектуального подбора: извлекает параметры из сырой заметки, "
+        "ранжирует кандидатов с известной ценой через гибридный поиск (pgvector + FTS RRF), собирает "
+        "оптимальный базовый пакет и пул дополнительных предложений (до 8 шт.), генерирует текст КП и сохраняет черновик в БД."
     ),
 )
 async def match_events_for_client(
@@ -330,9 +342,9 @@ async def match_events_for_client(
     "/selections/{selection_id}/publish",
     response_model=PublishSelectionOut,
     status_code=status.HTTP_200_OK,
-    summary="Фиксация выбранного пакета, сохранение текста КП и выпуск публичной ссылки Magic Link",
+    summary="Фиксация утвержденного пакета, сохранение текста КП и выпуск публичной ссылки Magic Link",
     description=(
-        "Атомарно фиксирует утвержденный менеджером вариант пакета, удаляет альтернативный черновик, "
+        "Атомарно фиксирует утвержденный менеджером пакет (строго с известными ценами), "
         "валидирует связки (event_id, tariff_id), переводит статус подборки в 'published' "
         "и возвращает уникальный UUIDv4 токен витрины."
     ),
@@ -344,8 +356,7 @@ async def publish_selection(
     db: AsyncSessionDep,
 ) -> PublishSelectionOut:
     """
-    Атомарно фиксирует утвержденный менеджером пакет, удаляет альтернативные варианты,
-    пересчитывает бюджет и генерирует публичную ссылку.
+    Атомарно фиксирует утвержденный менеджером пакет, пересчитывает бюджет и генерирует публичную ссылку.
     """
     try:
         return await publish_selection_workspace(db, selection_id, current_manager.id, payload)
@@ -368,7 +379,7 @@ async def publish_selection(
     summary="Живая перегенерация сопроводительного письма КП через ИИ",
     description=(
         "Валидирует выбранные пары (event_id, tariff_id) по БД, детерминированно пересчитывает "
-        "стоимость, экономию Early Bird, ближайший дедлайн и календарные накладки в Python, "
+        "итоговую стоимость и календарные накладки в Python, "
         "после чего генерирует живое сопроводительное письмо через LLM (с откатом на шаблон при сбое)."
     ),
 )
@@ -401,7 +412,7 @@ async def generate_selection_pitch(
     summary="Каталог отслеживаемых отраслевых мероприятий и тарифов для кабинета менеджера",
     description=(
         "Возвращает полный список активных площадок в базе знаний агентства (форумы, закрытые встречи, "
-        "конференции, круглые столы) с доступными тарифами и актуальными условиями Early Bird."
+        "конференции, круглые столы) с тарифами, прикрепленными PDF-документами и метрикой полноты карточки."
     ),
 )
 async def get_manager_events_catalog(
@@ -439,8 +450,9 @@ async def get_manager_events_catalog(
     response_model=EventUploadOut,
     summary="Ручной импорт и обогащение события через PDF-файл, текст или URL",
     description=(
-        "Принимает PDF-брошюру (multipart), сырой текст или внешний URL. "
-        "Выполняет извлечение структуры через Instructor, сохраняет мероприятие и тарифы в БД."
+        "Принимает PDF-брошюру (multipart), сырой текст, внешний URL и опциональный event_id для "
+        "явной привязки к существующему мероприятию. Извлекает структуру через Instructor, сохраняет "
+        "оригинал PDF в хранилище документов (event_documents) и обновляет карточку в БД."
     ),
 )
 async def upload_event_material(
@@ -449,9 +461,13 @@ async def upload_event_material(
     file: Annotated[UploadFile | None, File()] = None,
     raw_text: Annotated[str | None, Form()] = None,
     source_url: Annotated[str | None, Form()] = None,
+    event_id: Annotated[int | None, Form(ge=1)] = None,
 ) -> EventUploadOut:
     pdf_bytes: bytes | None = None
+    uploaded_filename = "document.pdf"
     if file is not None:
+        if file.filename and file.filename.strip():
+            uploaded_filename = file.filename.strip()
         max_bytes = settings.SCRAPER_MAX_PDF_BYTES
         limit_label = (
             f"{max_bytes // (1024 * 1024)} МБ"
@@ -489,12 +505,57 @@ async def upload_event_material(
         )
 
     try:
+        if event_id is not None:
+            existing_target = await db.get(Event, event_id)
+            if existing_target is None:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail=f"Мероприятие с ID={event_id} не найдено.",
+                )
+
         event = await ingest_smart_event(
             session=db,
             source_url=source_url.strip() if source_url and source_url.strip() else None,
             raw_text=raw_text.strip() if raw_text and raw_text.strip() else None,
             pdf_bytes=pdf_bytes,
+            target_event_id=event_id,
         )
+
+        if pdf_bytes is not None:
+            existing_doc_res = await db.execute(
+                select(EventDocument.id).where(
+                    EventDocument.event_id == event.id,
+                    EventDocument.storage_path.is_not(None),
+                    EventDocument.file_deleted_at.is_(None),
+                )
+            )
+            pre_existing_doc_ids = {
+                int(doc_id)
+                for doc_id in existing_doc_res.scalars().all()
+                if isinstance(doc_id, int)
+            }
+            saved_doc = await save_event_pdf_document(
+                db,
+                event_id=event.id,
+                original_filename=uploaded_filename,
+                pdf_bytes=pdf_bytes,
+                uploaded_by_user_id=current_manager.id,
+            )
+            try:
+                await db.commit()
+            except Exception:
+                await db.rollback()
+                if saved_doc.id not in pre_existing_doc_ids:
+                    try:
+                        await delete_document_disk_file(saved_doc)
+                    except (OSError, ValueError) as cleanup_exc:
+                        logger.warning(
+                            "Не удалось удалить PDF-файл после ошибки коммита БД (doc_id=%s): %s",
+                            saved_doc.id,
+                            cleanup_exc,
+                        )
+                raise
+
         tariffs_count = await db.scalar(
             select(func.count(EventTariff.id)).where(EventTariff.event_id == event.id)
         ) or 0
@@ -508,6 +569,11 @@ async def upload_event_material(
         )
     except HTTPException:
         raise
+    except LookupError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
     except httpx.InvalidURL as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -529,6 +595,226 @@ async def upload_event_material(
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Ошибка обработки мероприятия: {exc}",
+        ) from exc
+
+
+@router.post(
+    "/events/manual",
+    response_model=EventDetailOut,
+    status_code=status.HTTP_201_CREATED,
+    summary="Ручное попольное создание карточки мероприятия",
+    description=(
+        "Создает новую карточку мероприятия напрямую по полям и тарифам, вычисляет вектор "
+        "summary_embedding, чанки регламента, статус полноты и количество незаполненных полей."
+    ),
+)
+async def create_event_manual_endpoint(
+    payload: EventCreateManualIn,
+    current_manager: CurrentManagerDep,
+    db: AsyncSessionDep,
+) -> EventDetailOut:
+    try:
+        return await create_event_manual(db, payload)
+    except WorkspaceValidationError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except (SQLAlchemyError, OSError) as exc:
+        await db.rollback()
+        logger.error("Ошибка БД при ручном создании мероприятия: %s", exc)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="База данных временно недоступна",
+        ) from exc
+
+
+@router.get(
+    "/events/{event_id}",
+    response_model=EventDetailOut,
+    summary="Полная карточка мероприятия (регламент, тарифы, PDF-документы)",
+    description=(
+        "Возвращает подробную карточку мероприятия, включая full_regulation_markdown, "
+        "список тарифов, прикрепленные PDF-документы и метрику незаполненных полей."
+    ),
+)
+async def get_event_detail_endpoint(
+    event_id: int,
+    current_manager: CurrentManagerDep,
+    db: AsyncSessionDep,
+) -> EventDetailOut:
+    try:
+        return await get_event_detail(db, event_id)
+    except WorkspaceNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except (SQLAlchemyError, OSError) as exc:
+        logger.error("Ошибка БД при получении карточки мероприятия %s: %s", event_id, exc)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="База данных временно недоступна",
+        ) from exc
+
+
+@router.patch(
+    "/events/{event_id}",
+    response_model=EventDetailOut,
+    summary="Попольное редактирование карточки мероприятия и тарифов",
+    description=(
+        "Частично обновляет поля мероприятия, синхронизирует список тарифов, пересчитывает "
+        "summary_embedding/чанки/полноту карточки и сбрасывает RAG-кэш."
+    ),
+)
+async def update_event_manual_endpoint(
+    event_id: int,
+    payload: EventUpdateIn,
+    current_manager: CurrentManagerDep,
+    db: AsyncSessionDep,
+) -> EventDetailOut:
+    try:
+        return await update_event_manual(db, event_id, payload)
+    except WorkspaceNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except WorkspaceValidationError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except (SQLAlchemyError, OSError) as exc:
+        await db.rollback()
+        logger.error("Ошибка БД при обновлении мероприятия %s: %s", event_id, exc)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="База данных временно недоступна",
+        ) from exc
+
+
+@router.get(
+    "/events/{event_id}/documents/{document_id}",
+    response_class=FileResponse,
+    responses={
+        200: {
+            "content": {"application/pdf": {"schema": {"type": "string", "format": "binary"}}},
+            "description": "Бинарный PDF-файл прикрепленного документа",
+        },
+        400: {"description": "Некорректный путь к файлу документа"},
+        404: {"description": "Документ не найден или файл удален по сроку хранения"},
+    },
+    summary="Защищенное скачивание/просмотр PDF-документа мероприятия",
+    description=(
+        "Возвращает оригинал загруженного PDF-документа мероприятия при валидном JWT-токене "
+        "с проверкой принадлежности event_id и защитой от path traversal."
+    ),
+)
+async def download_event_document_endpoint(
+    event_id: int,
+    document_id: int,
+    current_manager: CurrentManagerDep,
+    db: AsyncSessionDep,
+) -> FileResponse:
+    try:
+        doc = await db.get(EventDocument, document_id)
+        if doc is None or doc.event_id != event_id:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Документ не найден.",
+            )
+
+        try:
+            disk_path = resolve_document_disk_path(doc)
+        except ValueError as exc:
+            logger.warning(
+                "Отклонена попытка доступа по некорректному пути PDF (event_id=%s, doc_id=%s): %s",
+                event_id,
+                document_id,
+                exc,
+            )
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Некорректный путь к файлу документа.",
+            ) from exc
+
+        if disk_path is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Файл документа недоступен (удален по сроку хранения).",
+            )
+
+        file_exists = await asyncio.to_thread(disk_path.is_file)
+        if not file_exists:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Файл документа не найден на диске.",
+            )
+
+        return FileResponse(
+            path=disk_path,
+            media_type=doc.content_type or "application/pdf",
+            filename=doc.original_filename,
+        )
+    except HTTPException:
+        raise
+    except (SQLAlchemyError, OSError) as exc:
+        logger.error(
+            "Ошибка при скачивании документа %s мероприятия %s: %s",
+            document_id,
+            event_id,
+            exc,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Не удалось получить файл документа",
+        ) from exc
+
+
+@router.delete(
+    "/events/{event_id}/documents/{document_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+    summary="Удаление прикрепленного PDF-документа мероприятия",
+    description=(
+        "Удаляет бинарный PDF-файл документа с диска (через asyncio.to_thread) и запись из event_documents."
+    ),
+)
+async def delete_event_document_endpoint(
+    event_id: int,
+    document_id: int,
+    current_manager: CurrentManagerDep,
+    db: AsyncSessionDep,
+) -> Response:
+    try:
+        doc = await db.get(EventDocument, document_id)
+        if doc is None or doc.event_id != event_id:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Документ не найден.",
+            )
+
+        try:
+            resolve_document_disk_path(doc)
+        except ValueError as exc:
+            logger.warning(
+                "Отклонена попытка удаления по некорректному пути PDF (event_id=%s, doc_id=%s): %s",
+                event_id,
+                document_id,
+                exc,
+            )
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Некорректный путь к файлу документа.",
+            ) from exc
+
+        await db.delete(doc)
+        await db.flush()
+        await delete_document_disk_file(doc)
+        await db.commit()
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+    except HTTPException:
+        raise
+    except (SQLAlchemyError, OSError) as exc:
+        await db.rollback()
+        logger.error(
+            "Ошибка при удалении документа %s мероприятия %s: %s",
+            document_id,
+            event_id,
+            exc,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Не удалось удалить документ мероприятия",
         ) from exc
 
 
@@ -726,6 +1012,7 @@ async def _run_event_refresh_job(event_id: int, force: bool) -> None:
                 reject_past=False,
                 skip_archived=False,
                 extra_source_urls=dossier.source_urls,
+                target_event_id=event_id,
             )
 
             new_outcome = (
@@ -781,6 +1068,15 @@ async def _run_event_refresh_job(event_id: int, force: bool) -> None:
             status="failed",
             error="Не удалось загрузить страницу мероприятия по указанному URL.",
             message="Ошибка загрузки страницы.",
+            started_at=started_iso,
+            finished_at=datetime.datetime.now(datetime.UTC).isoformat(),
+        )
+    except LookupError as exc:
+        _EVENT_REFRESH_STATES[event_id] = EventRefreshStatusOut(
+            event_id=event_id,
+            status="failed",
+            error=str(exc),
+            message="Мероприятие не найдено.",
             started_at=started_iso,
             finished_at=datetime.datetime.now(datetime.UTC).isoformat(),
         )
@@ -1183,12 +1479,6 @@ async def update_scraper_source(
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Источник '{source_key}' не найден.",
-            )
-
-        if row.source_key == "archdialog" and payload.adapter_type is not None and payload.adapter_type != "manual_only":
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Площадка АрхДиалог (Timepad) работает только в режиме manual_only.",
             )
 
         effective_adapter = payload.adapter_type if payload.adapter_type is not None else row.adapter_type

@@ -93,8 +93,8 @@
         "tags": [
           "Manager Cabinet"
         ],
-        "summary": "Список клиентов менеджера и алерты горящих дедлайнов Early Bird",
-        "description": "Возвращает список закрепленных за менеджером клиентов со статусами их последних подборок и панель срочных алертов по мероприятиям с активными скидками раннего бронирования (Early Bird).",
+        "summary": "Список закрепленных за менеджером клиентов",
+        "description": "Возвращает список закрепленных за менеджером клиентов со статусами их последних подборок.",
         "operationId": "get_manager_clients_api_manager_clients_get",
         "security": [
           {
@@ -293,8 +293,8 @@
         "tags": [
           "Manager Cabinet"
         ],
-        "summary": "Извлечение профиля из заметки (NER), сборка 2 вариантов пакетов и генерация черновика КП",
-        "description": "Выполняет полный цикл интеллектуального подбора (D-06 + D-07): извлекает параметры из сырой заметки, ранжирует кандидатов через гибридный поиск (pgvector + FTS RRF), собирает 2 варианта пакета и бонусный слот 'Цена по запросу', генерирует текст КП и сохраняет черновик в БД.",
+        "summary": "Извлечение профиля из заметки (NER), сборка базового пакета с альтернативами и черновика КП",
+        "description": "Выполняет полный цикл интеллектуального подбора: извлекает параметры из сырой заметки, ранжирует кандидатов с известной ценой через гибридный поиск (pgvector + FTS RRF), собирает оптимальный базовый пакет и пул дополнительных предложений (до 8 шт.), генерирует текст КП и сохраняет черновик в БД.",
         "operationId": "match_events_for_client_api_manager_clients__client_id__match_post",
         "security": [
           {
@@ -351,8 +351,8 @@
         "tags": [
           "Manager Cabinet"
         ],
-        "summary": "Фиксация выбранного пакета, сохранение текста КП и выпуск публичной ссылки Magic Link",
-        "description": "Атомарно фиксирует утвержденный менеджером вариант пакета, удаляет альтернативный черновик, валидирует связки (event_id, tariff_id), переводит статус подборки в 'published' и возвращает уникальный UUIDv4 токен витрины.",
+        "summary": "Фиксация утвержденного пакета, сохранение текста КП и выпуск публичной ссылки Magic Link",
+        "description": "Атомарно фиксирует утвержденный менеджером пакет (строго с известными ценами), валидирует связки (event_id, tariff_id), переводит статус подборки в 'published' и возвращает уникальный UUIDv4 токен витрины.",
         "operationId": "publish_selection_api_manager_selections__selection_id__publish_put",
         "security": [
           {
@@ -410,7 +410,7 @@
           "Manager Cabinet"
         ],
         "summary": "Живая перегенерация сопроводительного письма КП через ИИ",
-        "description": "Валидирует выбранные пары (event_id, tariff_id) по БД, детерминированно пересчитывает стоимость, экономию Early Bird, ближайший дедлайн и календарные накладки в Python, после чего генерирует живое сопроводительное письмо через LLM (с откатом на шаблон при сбое).",
+        "description": "Валидирует выбранные пары (event_id, tariff_id) по БД, детерминированно пересчитывает итоговую стоимость и календарные накладки в Python, после чего генерирует живое сопроводительное письмо через LLM (с откатом на шаблон при сбое).",
         "operationId": "generate_selection_pitch_api_manager_selections__selection_id__pitch_post",
         "security": [
           {
@@ -468,7 +468,7 @@
           "Manager Cabinet"
         ],
         "summary": "Каталог отслеживаемых отраслевых мероприятий и тарифов для кабинета менеджера",
-        "description": "Возвращает полный список активных площадок в базе знаний агентства (форумы, закрытые встречи, конференции, круглые столы) с доступными тарифами и актуальными условиями Early Bird.",
+        "description": "Возвращает полный список активных площадок в базе знаний агентства (форумы, закрытые встречи, конференции, круглые столы) с тарифами, прикрепленными PDF-документами и метрикой полноты карточки.",
         "operationId": "get_manager_events_catalog_api_manager_events_get",
         "security": [
           {
@@ -601,7 +601,7 @@
           "Manager Cabinet"
         ],
         "summary": "Ручной импорт и обогащение события через PDF-файл, текст или URL",
-        "description": "Принимает PDF-брошюру (multipart), сырой текст или внешний URL. Выполняет извлечение структуры через Instructor, сохраняет мероприятие и тарифы в БД.",
+        "description": "Принимает PDF-брошюру (multipart), сырой текст, внешний URL и опциональный event_id для явной привязки к существующему мероприятию. Извлекает структуру через Instructor, сохраняет оригинал PDF в хранилище документов (event_documents) и обновляет карточку в БД.",
         "operationId": "upload_event_material_api_manager_events_upload_pdf_post",
         "requestBody": {
           "content": {
@@ -639,6 +639,269 @@
             "HTTPBearer": []
           }
         ]
+      }
+    },
+    "/api/manager/events/manual": {
+      "post": {
+        "tags": [
+          "Manager Cabinet"
+        ],
+        "summary": "Ручное попольное создание карточки мероприятия",
+        "description": "Создает новую карточку мероприятия напрямую по полям и тарифам, вычисляет вектор summary_embedding, чанки регламента, статус полноты и количество незаполненных полей.",
+        "operationId": "create_event_manual_endpoint_api_manager_events_manual_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EventCreateManualIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventDetailOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/manager/events/{event_id}": {
+      "get": {
+        "tags": [
+          "Manager Cabinet"
+        ],
+        "summary": "Полная карточка мероприятия (регламент, тарифы, PDF-документы)",
+        "description": "Возвращает подробную карточку мероприятия, включая full_regulation_markdown, список тарифов, прикрепленные PDF-документы и метрику незаполненных полей.",
+        "operationId": "get_event_detail_endpoint_api_manager_events__event_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "event_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Event Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventDetailOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Manager Cabinet"
+        ],
+        "summary": "Попольное редактирование карточки мероприятия и тарифов",
+        "description": "Частично обновляет поля мероприятия, синхронизирует список тарифов, пересчитывает summary_embedding/чанки/полноту карточки и сбрасывает RAG-кэш.",
+        "operationId": "update_event_manual_endpoint_api_manager_events__event_id__patch",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "event_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Event Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EventUpdateIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventDetailOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/manager/events/{event_id}/documents/{document_id}": {
+      "get": {
+        "tags": [
+          "Manager Cabinet"
+        ],
+        "summary": "Защищенное скачивание/просмотр PDF-документа мероприятия",
+        "description": "Возвращает оригинал загруженного PDF-документа мероприятия при валидном JWT-токене с проверкой принадлежности event_id и защитой от path traversal.",
+        "operationId": "download_event_document_endpoint_api_manager_events__event_id__documents__document_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "event_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Event Id"
+            }
+          },
+          {
+            "name": "document_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Document Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Бинарный PDF-файл прикрепленного документа",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Некорректный путь к файлу документа"
+          },
+          "404": {
+            "description": "Документ не найден или файл удален по сроку хранения"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Manager Cabinet"
+        ],
+        "summary": "Удаление прикрепленного PDF-документа мероприятия",
+        "description": "Удаляет бинарный PDF-файл документа с диска (через asyncio.to_thread) и запись из event_documents.",
+        "operationId": "delete_event_document_endpoint_api_manager_events__event_id__documents__document_id__delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "event_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Event Id"
+            }
+          },
+          {
+            "name": "document_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Document Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/manager/events/{event_id}/archive": {
@@ -1608,6 +1871,18 @@
               }
             ],
             "title": "Source Url"
+          },
+          "event_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Id"
           }
         },
         "type": "object",
@@ -1697,7 +1972,7 @@
             },
             "type": "array",
             "title": "Available Tariffs",
-            "description": "Все тарифы события, позволяющие менеджеру вручную переключить роль в UI"
+            "description": "Все тарифы события с известной ценой, позволяющие менеджеру вручную переключить роль в UI"
           },
           "ai_rationale": {
             "type": "string",
@@ -1748,107 +2023,6 @@
         ],
         "title": "BundleEventItemOut",
         "description": "Мероприятие, предложенное в составе пакета."
-      },
-      "BundleVariantOut": {
-        "properties": {
-          "bundle_group": {
-            "type": "integer",
-            "title": "Bundle Group",
-            "description": "1 — Максимальное совпадение по темам (RRF), 2 — Оптимальный по экономии бюджета"
-          },
-          "bundle_title": {
-            "type": "string",
-            "title": "Bundle Title",
-            "description": "Заголовок пакета для вкладки в интерфейсе менеджера"
-          },
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/BundleEventItemOut"
-            },
-            "type": "array",
-            "title": "Items",
-            "description": "Список мероприятий пакета"
-          },
-          "total_actual_price": {
-            "type": "number",
-            "title": "Total Actual Price",
-            "description": "Итоговая актуальная стоимость всего пакета в рублях"
-          },
-          "total_base_price": {
-            "type": "number",
-            "title": "Total Base Price",
-            "description": "Стоимость пакета без учета скидок раннего бронирования"
-          },
-          "total_savings": {
-            "type": "number",
-            "title": "Total Savings",
-            "description": "Суммарная экономия по скидкам Early Bird в рублях"
-          },
-          "earliest_deadline": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Earliest Deadline",
-            "description": "Ближайшая дата сгорания скидки среди событий пакета"
-          },
-          "is_over_budget_tolerance": {
-            "type": "boolean",
-            "title": "Is Over Budget Tolerance",
-            "description": "True, если пакет превышает бюджет клиента в пределах допустимых +10% (требует согласования)",
-            "default": false
-          }
-        },
-        "type": "object",
-        "required": [
-          "bundle_group",
-          "bundle_title",
-          "items",
-          "total_actual_price",
-          "total_base_price",
-          "total_savings"
-        ],
-        "title": "BundleVariantOut",
-        "description": "Один из сгенерированных вариантов пакета мероприятий."
-      },
-      "BurningDeadlineOut": {
-        "properties": {
-          "event_id": {
-            "type": "integer",
-            "title": "Event Id",
-            "description": "ID мероприятия в БД"
-          },
-          "event_title": {
-            "type": "string",
-            "title": "Event Title",
-            "description": "Каноническое название мероприятия"
-          },
-          "early_bird_deadline": {
-            "type": "string",
-            "format": "date",
-            "title": "Early Bird Deadline",
-            "description": "Дата сгорания скидки Early Bird"
-          },
-          "potential_savings": {
-            "type": "number",
-            "title": "Potential Savings",
-            "description": "Сумма потери скидки в рублях при пропуске дедлайна"
-          }
-        },
-        "type": "object",
-        "required": [
-          "event_id",
-          "event_title",
-          "early_bird_deadline",
-          "potential_savings"
-        ],
-        "title": "BurningDeadlineOut",
-        "description": "Информация о горящем дедлайне со скидкой Early Bird (< 72 часов)."
       },
       "CatalogEventItemOut": {
         "properties": {
@@ -1935,7 +2109,7 @@
             },
             "type": "array",
             "title": "Tariffs",
-            "description": "Доступные тарифы организатора и условия раннего бронирования"
+            "description": "Доступные тарифы организатора"
           },
           "website_url": {
             "anyOf": [
@@ -1948,6 +2122,43 @@
             ],
             "title": "Website Url",
             "description": "Официальный сайт мероприятия или страница регистрации"
+          },
+          "source_urls": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Source Urls",
+            "description": "Список ссылок на первоисточники мероприятия"
+          },
+          "has_regulation": {
+            "type": "boolean",
+            "title": "Has Regulation",
+            "description": "Признак наличия заполненного регламента мероприятия",
+            "default": false
+          },
+          "missing_fields_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Missing Fields Count",
+            "description": "Количество незаполненных ключевых полей карточки (0..7)",
+            "default": 0
+          },
+          "missing_fields_labels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Missing Fields Labels",
+            "description": "Человекочитаемые подписи незаполненных обязательных/ключевых полей"
+          },
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/EventDocumentOut"
+            },
+            "type": "array",
+            "title": "Documents",
+            "description": "Список прикрепленных PDF-документов мероприятия"
           },
           "data_status": {
             "type": "string",
@@ -2511,6 +2722,346 @@
         "title": "EventArchiveOut",
         "description": "Результат архивации мероприятия менеджером."
       },
+      "EventCreateManualIn": {
+        "properties": {
+          "canonical_title": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 2,
+            "title": "Canonical Title",
+            "description": "Официальное название мероприятия"
+          },
+          "event_format": {
+            "type": "string",
+            "enum": [
+              "roundtable",
+              "business_breakfast",
+              "forum",
+              "conference",
+              "session"
+            ],
+            "title": "Event Format",
+            "description": "Формат проведения"
+          },
+          "city": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "City",
+            "description": "Город проведения"
+          },
+          "is_online": {
+            "type": "boolean",
+            "title": "Is Online",
+            "description": "Признак онлайн-мероприятия",
+            "default": false
+          },
+          "venue": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Venue",
+            "description": "Площадка проведения или платформа"
+          },
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Start Date",
+            "description": "Дата начала (YYYY-MM-DD)"
+          },
+          "end_date": {
+            "type": "string",
+            "format": "date",
+            "title": "End Date",
+            "description": "Дата окончания (YYYY-MM-DD)"
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Summary",
+            "description": "Краткое описание и целевая аудитория"
+          },
+          "full_regulation_markdown": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Full Regulation Markdown",
+            "description": "Полный текст регламента и программы в Markdown"
+          },
+          "themes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Themes",
+            "description": "Отраслевые тематики"
+          },
+          "source_urls": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Source Urls",
+            "description": "Ссылки на первоисточники (http/https)"
+          },
+          "tariffs": {
+            "items": {
+              "$ref": "#/components/schemas/EventTariffWriteIn"
+            },
+            "type": "array",
+            "title": "Tariffs",
+            "description": "Список тарифов мероприятия"
+          }
+        },
+        "type": "object",
+        "required": [
+          "canonical_title",
+          "event_format",
+          "start_date",
+          "end_date",
+          "summary"
+        ],
+        "title": "EventCreateManualIn",
+        "description": "Запрос на ручное попольное создание карточки мероприятия в каталоге менеджера."
+      },
+      "EventDetailOut": {
+        "properties": {
+          "event_id": {
+            "type": "integer",
+            "title": "Event Id",
+            "description": "ID события в таблице events"
+          },
+          "canonical_title": {
+            "type": "string",
+            "title": "Canonical Title",
+            "description": "Официальное название мероприятия"
+          },
+          "event_format": {
+            "type": "string",
+            "enum": [
+              "roundtable",
+              "business_breakfast",
+              "forum",
+              "conference",
+              "session"
+            ],
+            "title": "Event Format",
+            "description": "Формат проведения"
+          },
+          "city": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "City",
+            "description": "Город проведения (None для онлайн)"
+          },
+          "is_online": {
+            "type": "boolean",
+            "title": "Is Online",
+            "description": "Признак онлайн-мероприятия",
+            "default": false
+          },
+          "venue": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Venue",
+            "description": "Площадка проведения или онлайн-платформа"
+          },
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Start Date",
+            "description": "Дата начала (YYYY-MM-DD)"
+          },
+          "end_date": {
+            "type": "string",
+            "format": "date",
+            "title": "End Date",
+            "description": "Дата окончания (YYYY-MM-DD)"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary",
+            "description": "Краткое описание и целевая аудитория площадки"
+          },
+          "themes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Themes",
+            "description": "Отраслевые теги и направления"
+          },
+          "tariffs": {
+            "items": {
+              "$ref": "#/components/schemas/TariffOptionOut"
+            },
+            "type": "array",
+            "title": "Tariffs",
+            "description": "Доступные тарифы организатора"
+          },
+          "website_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Website Url",
+            "description": "Официальный сайт мероприятия или страница регистрации"
+          },
+          "source_urls": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Source Urls",
+            "description": "Список ссылок на первоисточники мероприятия"
+          },
+          "has_regulation": {
+            "type": "boolean",
+            "title": "Has Regulation",
+            "description": "Признак наличия заполненного регламента мероприятия",
+            "default": false
+          },
+          "missing_fields_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Missing Fields Count",
+            "description": "Количество незаполненных ключевых полей карточки (0..7)",
+            "default": 0
+          },
+          "missing_fields_labels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Missing Fields Labels",
+            "description": "Человекочитаемые подписи незаполненных обязательных/ключевых полей"
+          },
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/EventDocumentOut"
+            },
+            "type": "array",
+            "title": "Documents",
+            "description": "Список прикрепленных PDF-документов мероприятия"
+          },
+          "data_status": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "needs_enrichment",
+              "archived"
+            ],
+            "title": "Data Status",
+            "description": "Статус полноты карточки: ready, needs_enrichment или archived",
+            "default": "ready"
+          },
+          "missing_data_warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Missing Data Warnings",
+            "description": "Список предупреждений о недостающих данных"
+          },
+          "full_regulation_markdown": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Full Regulation Markdown",
+            "description": "Полный структурированный регламент мероприятия в формате Markdown"
+          }
+        },
+        "type": "object",
+        "required": [
+          "event_id",
+          "canonical_title",
+          "event_format",
+          "start_date",
+          "end_date",
+          "summary"
+        ],
+        "title": "EventDetailOut",
+        "description": "Полная карточка мероприятия (включая Markdown-регламент) для просмотра и редактирования."
+      },
+      "EventDocumentOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id",
+            "description": "ID документа в таблице event_documents"
+          },
+          "original_filename": {
+            "type": "string",
+            "title": "Original Filename",
+            "description": "Оригинальное имя загруженного PDF-файла"
+          },
+          "file_size_bytes": {
+            "type": "integer",
+            "title": "File Size Bytes",
+            "description": "Размер PDF-файла в байтах"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At",
+            "description": "Дата и время загрузки документа"
+          },
+          "is_file_available": {
+            "type": "boolean",
+            "title": "Is File Available",
+            "description": "True, если бинарный PDF-файл доступен для скачивания (не удален по сроку хранения)"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "original_filename",
+          "file_size_bytes",
+          "created_at",
+          "is_file_available"
+        ],
+        "title": "EventDocumentOut",
+        "description": "Метаданные прикрепленного к мероприятию PDF-документа."
+      },
       "EventRefreshIn": {
         "properties": {
           "force": {
@@ -2670,6 +3221,243 @@
         ],
         "title": "EventRefreshStatusOut",
         "description": "Текущий статус фонового обновления карточки мероприятия."
+      },
+      "EventTariffWriteIn": {
+        "properties": {
+          "tariff_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tariff Id",
+            "description": "ID существующего тарифа события (None — создание нового тарифа)"
+          },
+          "tariff_name": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Tariff Name",
+            "description": "Название тарифа"
+          },
+          "participation_role": {
+            "type": "string",
+            "enum": [
+              "delegate",
+              "speaker",
+              "sponsor"
+            ],
+            "title": "Participation Role",
+            "description": "Роль участия"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMaximum": 10000000000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price",
+            "description": "Стоимость в рублях (None = По запросу, 0.0 = Бесплатно)"
+          },
+          "is_vat_included": {
+            "type": "boolean",
+            "title": "Is Vat Included",
+            "description": "True — цена уже включает НДС; False — на бэкенде детерминированно добавляется НДС 20% (×1.2)",
+            "default": true
+          },
+          "included_benefits": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Included Benefits",
+            "description": "Подробный перечень опций, входящих в тариф"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tariff_name",
+          "participation_role"
+        ],
+        "title": "EventTariffWriteIn",
+        "description": "Входная схема создания или обновления тарифа мероприятия."
+      },
+      "EventUpdateIn": {
+        "properties": {
+          "canonical_title": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500,
+                "minLength": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Canonical Title"
+          },
+          "event_format": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "roundtable",
+                  "business_breakfast",
+                  "forum",
+                  "conference",
+                  "session"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Format"
+          },
+          "city": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "City"
+          },
+          "is_online": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Online"
+          },
+          "venue": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Venue"
+          },
+          "start_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Date"
+          },
+          "end_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Date"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4000,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          },
+          "full_regulation_markdown": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Full Regulation Markdown"
+          },
+          "themes": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Themes"
+          },
+          "source_urls": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Urls"
+          },
+          "tariffs": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/EventTariffWriteIn"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tariffs",
+            "description": "Если передано — выполняется полная синхронизация списка тарифов события"
+          }
+        },
+        "type": "object",
+        "title": "EventUpdateIn",
+        "description": "Запрос на частичное попольное редактирование карточки мероприятия и синхронизацию тарифов."
       },
       "EventUploadOut": {
         "properties": {
@@ -2833,14 +3621,6 @@
             "type": "array",
             "title": "Clients",
             "description": "Список закрепленных клиентов"
-          },
-          "burning_deadlines": {
-            "items": {
-              "$ref": "#/components/schemas/BurningDeadlineOut"
-            },
-            "type": "array",
-            "title": "Burning Deadlines",
-            "description": "Алерты: мероприятия, у которых скидка Early Bird сгорает менее чем через 72 часа"
           }
         },
         "type": "object",
@@ -2848,7 +3628,7 @@
           "clients"
         ],
         "title": "ManagerDashboardOut",
-        "description": "Ответ дашборда менеджера: клиенты и горящие дедлайны."
+        "description": "Ответ дашборда менеджера: список закрепленных клиентов."
       },
       "ManagerEventsCatalogOut": {
         "properties": {
@@ -3008,21 +3788,24 @@
             "$ref": "#/components/schemas/ClientQueryExtracted",
             "description": "Извлеченный из заметки профиль потребностей"
           },
-          "bundle_variants": {
-            "items": {
-              "$ref": "#/components/schemas/BundleVariantOut"
-            },
-            "type": "array",
-            "title": "Bundle Variants",
-            "description": "Два взаимоисключающих варианта пакета (Вариант №1 и Вариант №2)"
+          "primary_bundle": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PrimaryBundleOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Оптимальный базовый пакет мероприятий (или None, если подходящих площадок нет)"
           },
-          "bonus_on_request_items": {
+          "alternative_items": {
             "items": {
               "$ref": "#/components/schemas/BundleEventItemOut"
             },
             "type": "array",
-            "title": "Bonus On Request Items",
-            "description": "Бонусный слот: профильные мероприятия с тарифом 'Цена по запросу' (base_price IS NULL)"
+            "title": "Alternative Items",
+            "description": "Дополнительные предложения для замены или расширения (до 8 мероприятий)"
           },
           "generated_pitch_text": {
             "type": "string",
@@ -3035,24 +3818,49 @@
           "selection_id",
           "client_id",
           "extracted_profile",
-          "bundle_variants",
           "generated_pitch_text"
         ],
         "title": "MatchResponseOut",
-        "description": "Результат подбора: извлеченный профиль, два варианта пакета, бонусный слот и черновик КП."
+        "description": "Результат подбора: извлеченный профиль, базовый пакет, дополнительные предложения и черновик КП."
+      },
+      "PrimaryBundleOut": {
+        "properties": {
+          "bundle_title": {
+            "type": "string",
+            "title": "Bundle Title",
+            "description": "Заголовок базового пакета"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BundleEventItemOut"
+            },
+            "type": "array",
+            "title": "Items",
+            "description": "Список мероприятий базового пакета"
+          },
+          "total_price": {
+            "type": "number",
+            "title": "Total Price",
+            "description": "Итоговая стоимость базового пакета в рублях"
+          },
+          "is_over_budget_tolerance": {
+            "type": "boolean",
+            "title": "Is Over Budget Tolerance",
+            "description": "True, если пакет превышает бюджет клиента в пределах допустимых +10% (требует согласования)",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "bundle_title",
+          "items",
+          "total_price"
+        ],
+        "title": "PrimaryBundleOut",
+        "description": "Оптимальный базовый пакет мероприятий под запрос клиента."
       },
       "PublishSelectionIn": {
         "properties": {
-          "selected_bundle_group": {
-            "type": "integer",
-            "enum": [
-              1,
-              2
-            ],
-            "title": "Selected Bundle Group",
-            "description": "Номер выбранного пакета, который утверждается (1 или 2)",
-            "default": 1
-          },
           "final_items": {
             "items": {
               "$ref": "#/components/schemas/SelectedEventTariffPairIn"
@@ -3104,11 +3912,6 @@
             "type": "number",
             "title": "Total Package Price",
             "description": "Итоговая сумма утвержденного пакета"
-          },
-          "total_package_savings": {
-            "type": "number",
-            "title": "Total Package Savings",
-            "description": "Суммарная экономия по раннему бронированию"
           }
         },
         "type": "object",
@@ -3116,8 +3919,7 @@
           "selection_id",
           "magic_token",
           "public_showcase_url",
-          "total_package_price",
-          "total_package_savings"
+          "total_package_price"
         ],
         "title": "PublishSelectionOut",
         "description": "Результат публикации: ссылка Magic Link и параметры опубликованной витрины."
@@ -4528,7 +5330,7 @@
             "title": "Participation Role",
             "description": "Роль участия"
           },
-          "actual_price": {
+          "price": {
             "anyOf": [
               {
                 "type": "number"
@@ -4537,39 +5339,8 @@
                 "type": "null"
               }
             ],
-            "title": "Actual Price",
-            "description": "Актуальная стоимость с НДС (None = По запросу)"
-          },
-          "base_price": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Base Price",
-            "description": "Базовая стоимость без скидок"
-          },
-          "early_bird_deadline": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Early Bird Deadline",
-            "description": "Дата окончания скидки Early Bird"
-          },
-          "savings": {
-            "type": "number",
-            "title": "Savings",
-            "description": "Сумма экономии в рублях",
-            "default": 0.0
+            "title": "Price",
+            "description": "Стоимость участия с НДС в рублях (0.0 = Бесплатно)"
           },
           "included_benefits": {
             "anyOf": [
@@ -4675,28 +5446,10 @@
             "title": "Total Events Count",
             "description": "Количество мероприятий в пакете"
           },
-          "total_actual_price": {
+          "total_price": {
             "type": "number",
-            "title": "Total Actual Price",
+            "title": "Total Price",
             "description": "Итоговая сумма пакета к оплате"
-          },
-          "total_savings": {
-            "type": "number",
-            "title": "Total Savings",
-            "description": "Суммарная экономия клиента при своевременном бронировании"
-          },
-          "min_early_bird_deadline": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Min Early Bird Deadline",
-            "description": "Ближайшая дата дедлайна, до которой необходимо согласовать пакет"
           },
           "items": {
             "items": {
@@ -4712,7 +5465,7 @@
             },
             "type": "array",
             "title": "Faq Quick Chips",
-            "description": "3 фиксированные кнопки быстрых вопросов для выдвижной панели чата"
+            "description": "4 фиксированные кнопки быстрых вопросов для выдвижной панели чата"
           }
         },
         "type": "object",
@@ -4722,8 +5475,7 @@
           "manager_full_name",
           "pitch_text",
           "total_events_count",
-          "total_actual_price",
-          "total_savings",
+          "total_price",
           "items"
         ],
         "title": "ShowcaseViewOut",
@@ -4751,7 +5503,7 @@
             "title": "Participation Role",
             "description": "Роль участия"
           },
-          "base_price": {
+          "price": {
             "anyOf": [
               {
                 "type": "number"
@@ -4760,51 +5512,14 @@
                 "type": "null"
               }
             ],
-            "title": "Base Price",
-            "description": "Базовая цена с НДС (None = По запросу)"
+            "title": "Price",
+            "description": "Итоговая цена с НДС в рублях (None = По запросу, 0.0 = Бесплатно)"
           },
-          "early_bird_price": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Early Bird Price",
-            "description": "Цена Early Bird с НДС"
-          },
-          "early_bird_deadline": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Early Bird Deadline",
-            "description": "Дедлайн действия цены раннего бронирования"
-          },
-          "actual_price": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Actual Price",
-            "description": "Актуальная цена на сегодня с учетом даты Early Bird"
-          },
-          "savings": {
-            "type": "number",
-            "title": "Savings",
-            "description": "Экономия в рублях при бронировании до дедлайна Early Bird",
-            "default": 0.0
+          "is_vat_included": {
+            "type": "boolean",
+            "title": "Is Vat Included",
+            "description": "Признак включения НДС в стоимость",
+            "default": true
           },
           "included_benefits": {
             "anyOf": [
@@ -4921,21 +5636,24 @@
             "title": "Total Budget Limit",
             "description": "Зафиксированный лимит бюджета подборки"
           },
-          "bundle_variants": {
-            "items": {
-              "$ref": "#/components/schemas/BundleVariantOut"
-            },
-            "type": "array",
-            "title": "Bundle Variants",
-            "description": "Восстановленные варианты пакетов мероприятий"
+          "primary_bundle": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PrimaryBundleOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Восстановленный базовый пакет мероприятий (bundle_group = 1)"
           },
-          "bonus_on_request_items": {
+          "alternative_items": {
             "items": {
               "$ref": "#/components/schemas/BundleEventItemOut"
             },
             "type": "array",
-            "title": "Bonus On Request Items",
-            "description": "Бонусные мероприятия по запросу (для совместимости со схемой конструктора)"
+            "title": "Alternative Items",
+            "description": "Восстановленные дополнительные предложения (bundle_group = 2)"
           },
           "generated_pitch_text": {
             "type": "string",
