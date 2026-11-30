@@ -15,10 +15,15 @@ from openai.types.chat import ChatCompletionMessageParam
 logger = logging.getLogger(__name__)
 
 _VISION_OCR_SYSTEM_PROMPT = (
-    "Ты — OCR-экстрактор для B2B-мероприятий. Извлеки со сканов весь читаемый текст "
-    "максимально точно: названия тарифов и пакетов участия, цены (с указанием с НДС / + НДС), "
-    "скидки Early Bird и дедлайны, даты, город, условия участия и спикерства. "
-    "Не выдумывай цифры, сохраняй таблицы в Markdown."
+    "Ты — OCR-экстрактор для B2B-мероприятий в сфере строительства, девелопмента и архитектуры. "
+    "Извлеки со сканов и слайдов весь читаемый текст максимально точно: названия тарифов и пакетов участия, "
+    "роли (посетитель/делегат, спикер, стенд/спонсор), точную стоимость, условия НДС (с НДС / + НДС), "
+    "даты, город, площадку, программу, аудиторию и требования к участию и спикерству. "
+    "Обязательно сохраняй табличную структуру в Markdown "
+    "(например: | Тариф | Роль | Стоимость | НДС | Что включено |). "
+    "Строго сохраняй единицы измерения («тыс. руб.» vs «руб.» vs «млн руб.») и не теряй разряды. "
+    "Явно различай «бесплатно / 0 ₽ / вход свободный» и «цена по запросу / не указана». "
+    "Не выдумывай цифры и факты, которых нет на изображении."
 )
 
 _PRICE_CURRENCY_RE = re.compile(
@@ -28,7 +33,7 @@ _PRICE_CURRENCY_RE = re.compile(
     re.IGNORECASE,
 )
 _TARIFF_KEYWORD_RE = re.compile(
-    r"(?:тариф|пакет|стоимост|\bцен(?:а|ы|е|у|ой)?\b|взнос|\bearly[\s\-_]*bird\b|бесплатн)",
+    r"(?:тариф|пакет|стоимост|\bцен(?:а|ы|е|у|ой)?\b|взнос|бесплатн)",
     re.IGNORECASE,
 )
 _FREE_PARTICIPATION_RE = re.compile(
@@ -38,6 +43,8 @@ _FREE_PARTICIPATION_RE = re.compile(
     r"free\s+(?:admission|entry|attendance|registration))",
     re.IGNORECASE,
 )
+_TABLE_TEXT_SIGNAL_RE = re.compile(r"[\w\d₽]")
+_TABLE_DIGIT_RE = re.compile(r"\d")
 
 IMPORTANT_PDF_KEYWORDS: tuple[str, ...] = (
     "тариф",
@@ -51,7 +58,6 @@ IMPORTANT_PDF_KEYWORDS: tuple[str, ...] = (
     "делегат",
     "спонсор",
     "партнер",
-    "early bird",
     "скидк",
     "программа",
     "сессия",
@@ -319,6 +325,35 @@ def _validate_pdf_bytes(pdf_bytes: bytes) -> None:
         raise ValueError("Переданный файл не является валидным PDF-документом (отсутствует сигнатура %PDF).")
 
 
+def _render_page_png(page: fitz.Page, max_image_side_px: int) -> bytes:
+    """Рендерит страницу PDF в PNG с адаптивным масштабом (длинная сторона <= max_image_side_px)."""
+    max_side = max(page.rect.width, page.rect.height, 1.0)
+    scale = min(135.0 / 72.0, max_image_side_px / max_side)
+    pix = page.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False)
+    return bytes(pix.tobytes("png"))
+
+
+def _extract_page_tables_markdown(page: fitz.Page, page_num: int) -> list[str]:
+    """
+    Извлекает непустые таблицы со страницы PDF через нативный PyMuPDF page.find_tables()
+    в формате Markdown. Безопасно перехватывает RuntimeError/ValueError при битой графике PDF.
+    """
+    table_markdowns: list[str] = []
+    try:
+        tabs = page.find_tables()
+        for table in getattr(tabs, "tables", ()) or ():
+            md = str(table.to_markdown() or "").strip()
+            if md and _TABLE_TEXT_SIGNAL_RE.search(md):
+                table_markdowns.append(md)
+    except (RuntimeError, ValueError) as exc:
+        logger.warning(
+            "Не удалось извлечь таблицы со стр. %d PDF: %s",
+            page_num + 1,
+            exc,
+        )
+    return table_markdowns
+
+
 def extract_relevant_pdf_text_sync(
     pdf_bytes: bytes,
     max_ocr_pages: int = 5,
@@ -327,49 +362,94 @@ def extract_relevant_pdf_text_sync(
     compact_char_threshold: int = 18_000,
 ) -> tuple[str, list[bytes]]:
     """
-    Синхронное извлечение текстового слоя из PDF-брошюры через PyMuPDF (fitz).
-    Всегда включает первые 2 страницы (обложка + оглавление) и страницы,
-    содержащие ключевые слова из IMPORTANT_PDF_KEYWORDS (get_data.md раздел 4, Шаг 4Б и раздел 5.2).
-    При include_all_if_compact=True и суммарном текстовом слое <= compact_char_threshold
-    сохраняет все текстовые страницы без фильтрации по ключевым словам.
-    Страницы без текстового слоя (< 50 символов) рендерятся с адаптивным масштабированием
-    так, чтобы длинная сторона не превышала max_image_side_px.
+    Синхронное извлечение текстового слоя и таблиц из PDF-брошюры через PyMuPDF (fitz).
+    - Извлекает таблицы через page.find_tables() -> Markdown (блок `--- ТАБЛИЦЫ PDF (стр. N) ---`).
+    - Всегда включает первые 2 страницы (обложка + оглавление), ценовые страницы и страницы
+      с ключевыми словами из IMPORTANT_PDF_KEYWORDS.
+    - Для больших PDF (> compact_char_threshold или include_all_if_compact=False) ставит страницы
+      с ценами (_PRICE_CURRENCY_RE) и числовыми таблицами сразу после обложки (стр. 1-2),
+      чтобы ценовые таблицы никогда не терялись при последующей обрезке досье.
+    - Добавляет в OCR-очередь как чистые сканы (< 50 симв.), так и слайды-презентации с растровыми
+      изображениями прайсов/таблиц (есть картинки, мало текста или тарифные слова, но нет цен в тексте).
     Вызывается строго внутри asyncio.to_thread.
     """
     _validate_pdf_bytes(pdf_bytes)
     if max_image_side_px <= 0:
         raise ValueError("max_image_side_px должен быть положительным числом.")
 
-    all_text_pages: list[tuple[int, str]] = []
-    relevant_text_blocks: list[str] = []
+    # (page_num, page_block, is_price_priority, is_relevant)
+    all_text_pages: list[tuple[int, str, bool, bool]] = []
     ocr_images_bytes: list[bytes] = []
 
     with fitz.open(stream=io.BytesIO(pdf_bytes), filetype="pdf") as doc:
         for page_num in range(min(len(doc), 50)):
             page = doc[page_num]
             raw_text = str(page.get_text("text") or "").strip()
-            if len(raw_text) < 50:
+
+            if not raw_text:
                 if max_ocr_pages > 0 and len(ocr_images_bytes) < max_ocr_pages:
-                    max_side = max(page.rect.width, page.rect.height, 1.0)
-                    scale = min(135.0 / 72.0, max_image_side_px / max_side)
-                    pix = page.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False)
-                    ocr_images_bytes.append(pix.tobytes("png"))
+                    ocr_images_bytes.append(_render_page_png(page, max_image_side_px))
                 continue
 
-            all_text_pages.append((page_num, raw_text))
-            text_lower = raw_text.lower()
-            if page_num in (0, 1) or any(kw in text_lower for kw in IMPORTANT_PDF_KEYWORDS):
-                relevant_text_blocks.append(f"--- СТРАНИЦА PDF {page_num + 1} ---\n{raw_text}")
+            table_markdowns = _extract_page_tables_markdown(page, page_num)
+            if len(raw_text) < 50 and not table_markdowns:
+                if max_ocr_pages > 0 and len(ocr_images_bytes) < max_ocr_pages:
+                    ocr_images_bytes.append(_render_page_png(page, max_image_side_px))
+                continue
 
-    if include_all_if_compact and all_text_pages:
-        total_chars = sum(len(txt) for _, txt in all_text_pages)
-        if total_chars <= compact_char_threshold:
-            relevant_text_blocks = [
-                f"--- СТРАНИЦА PDF {page_num + 1} ---\n{raw_text}"
-                for page_num, raw_text in all_text_pages
-            ]
+            if table_markdowns:
+                tables_block = (
+                    f"--- ТАБЛИЦЫ PDF (стр. {page_num + 1}) ---\n"
+                    + "\n\n".join(table_markdowns)
+                )
+                page_block = f"--- СТРАНИЦА PDF {page_num + 1} ---\n{raw_text}\n\n{tables_block}"
+                combined_page_text = f"{raw_text}\n{tables_block}"
+            else:
+                tables_block = ""
+                page_block = f"--- СТРАНИЦА PDF {page_num + 1} ---\n{raw_text}"
+                combined_page_text = raw_text
 
-    return "\n\n".join(relevant_text_blocks), ocr_images_bytes
+            if (
+                max_ocr_pages > 0
+                and len(ocr_images_bytes) < max_ocr_pages
+                and bool(page.get_images())
+                and (len(raw_text) < 400 or bool(_TARIFF_KEYWORD_RE.search(raw_text)))
+                and not _PRICE_CURRENCY_RE.search(combined_page_text)
+                and not _FREE_PARTICIPATION_RE.search(combined_page_text)
+            ):
+                ocr_images_bytes.append(_render_page_png(page, max_image_side_px))
+
+            has_price_or_numeric_table = bool(_PRICE_CURRENCY_RE.search(combined_page_text)) or (
+                bool(tables_block) and bool(_TABLE_DIGIT_RE.search(tables_block))
+            )
+            text_lower = combined_page_text.lower()
+            is_relevant = (
+                page_num in (0, 1)
+                or has_price_or_numeric_table
+                or any(kw in text_lower for kw in IMPORTANT_PDF_KEYWORDS)
+            )
+            all_text_pages.append((page_num, page_block, has_price_or_numeric_table, is_relevant))
+
+    total_chars = sum(len(block) for _, block, _, _ in all_text_pages)
+    if include_all_if_compact and all_text_pages and total_chars <= compact_char_threshold:
+        ordered_blocks = [block for _, block, _, _ in all_text_pages]
+    else:
+        cover_blocks = [
+            block for page_num, block, _, _ in all_text_pages if page_num in (0, 1)
+        ]
+        price_priority_blocks = [
+            block
+            for page_num, block, has_price_or_table, _ in all_text_pages
+            if page_num not in (0, 1) and has_price_or_table
+        ]
+        other_relevant_blocks = [
+            block
+            for page_num, block, has_price_or_table, is_relevant in all_text_pages
+            if page_num not in (0, 1) and not has_price_or_table and is_relevant
+        ]
+        ordered_blocks = [*cover_blocks, *price_priority_blocks, *other_relevant_blocks]
+
+    return "\n\n".join(ordered_blocks), ocr_images_bytes
 
 
 async def extract_pdf_text_async(
