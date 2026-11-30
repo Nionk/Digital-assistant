@@ -8,7 +8,9 @@ import type {
   ClientReactionIn,
   ClientUpdateIn,
   EscalateQuestionIn,
+  EventCreateManualIn,
   EventRefreshIn,
+  EventUpdateIn,
   EventUploadIn,
   GeneratePitchIn,
   LoginRequestIn,
@@ -42,6 +44,8 @@ export const queryKeys = {
   managerEventsRoot: ["manager", "events"] as const,
   managerEvents: (filters?: CatalogEventsFilterParams) =>
     filters ? (["manager", "events", filters] as const) : (["manager", "events"] as const),
+  eventDetail: (eventId: number) =>
+    ["manager", "events", "detail", eventId] as const,
   eventRefreshStatus: (eventId: number) =>
     ["manager", "events", eventId, "refreshStatus"] as const,
   scraperSources: ["manager", "scraper", "sources"] as const,
@@ -193,12 +197,84 @@ export function useEventRefreshStatus(
   });
 }
 
+export function useEventDetail(
+  eventId: number | null | undefined,
+  enabled = true
+) {
+  return useQuery({
+    queryKey: queryKeys.eventDetail(eventId ?? 0),
+    queryFn: () => apiClient.getEventDetail(eventId!),
+    enabled: Boolean(eventId) && enabled,
+    staleTime: 15_000,
+  });
+}
+
+export function useCreateEventManualMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: EventCreateManualIn) =>
+      apiClient.createEventManual(payload),
+    onSuccess: (created) => {
+      queryClient.setQueryData(
+        queryKeys.eventDetail(created.event_id),
+        created
+      );
+      queryClient.invalidateQueries({ queryKey: queryKeys.managerEventsRoot });
+    },
+  });
+}
+
+export function useUpdateEventMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      eventId,
+      payload,
+    }: {
+      eventId: number;
+      payload: EventUpdateIn;
+    }) => apiClient.updateEvent(eventId, payload),
+    onSuccess: (updated) => {
+      queryClient.setQueryData(
+        queryKeys.eventDetail(updated.event_id),
+        updated
+      );
+      queryClient.invalidateQueries({ queryKey: queryKeys.managerEventsRoot });
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.clientWorkspaceRoot,
+      });
+    },
+  });
+}
+
+export function useDeleteEventDocumentMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      eventId,
+      documentId,
+    }: {
+      eventId: number;
+      documentId: number;
+    }) => apiClient.deleteEventDocument(eventId, documentId),
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.managerEventsRoot });
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.eventDetail(variables.eventId),
+      });
+    },
+  });
+}
+
 export function useUploadEventPdfMutation() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (payload: EventUploadIn) => apiClient.uploadEventPdf(payload),
-    onSuccess: () => {
+    onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: queryKeys.managerEventsRoot });
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.eventDetail(data.event_id),
+      });
     },
   });
 }

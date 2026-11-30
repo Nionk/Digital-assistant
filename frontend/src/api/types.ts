@@ -42,7 +42,6 @@ export type TokenOut = Omit<Required<Schema<"TokenOut">>, "user"> & {
 };
 
 // ---- Кабинет менеджера (/api/manager/*) ----
-export type BurningDeadlineOut = Required<Schema<"BurningDeadlineOut">>;
 export type ClientSummaryOut = Required<Schema<"ClientSummaryOut">>;
 export type ClientCreateIn = {
   company_name: string;
@@ -52,17 +51,30 @@ export type ClientCreateIn = {
 export type ClientUpdateIn = Schema<"ClientUpdateIn">;
 export type ManagerDashboardOut = {
   clients: ClientSummaryOut[];
-  burning_deadlines: BurningDeadlineOut[];
 };
 
 export type TariffOptionOut = Required<Schema<"TariffOptionOut">>;
+export type EventDocumentOut = Required<Schema<"EventDocumentOut">>;
 
 export type CatalogEventItemOut = Omit<
   Required<Schema<"CatalogEventItemOut">>,
-  "tariffs"
+  "tariffs" | "documents"
 > & {
   tariffs: TariffOptionOut[];
+  documents: EventDocumentOut[];
 };
+
+export type EventDetailOut = Omit<
+  Required<Schema<"EventDetailOut">>,
+  "tariffs" | "documents"
+> & {
+  tariffs: TariffOptionOut[];
+  documents: EventDocumentOut[];
+};
+
+export type EventTariffWriteIn = Schema<"EventTariffWriteIn">;
+export type EventCreateManualIn = Schema<"EventCreateManualIn">;
+export type EventUpdateIn = Schema<"EventUpdateIn">;
 
 export type ManagerEventsCatalogOut = {
   total_count: number;
@@ -81,6 +93,7 @@ export interface EventUploadIn {
   file?: File | null;
   raw_text?: string | null;
   source_url?: string | null;
+  event_id?: number | null;
 }
 
 export type EventUploadOut = Required<Schema<"EventUploadOut">>;
@@ -148,8 +161,8 @@ export type BundleEventItemOut = Omit<
   available_tariffs: TariffOptionOut[];
 };
 
-export type BundleVariantOut = Omit<
-  Required<Schema<"BundleVariantOut">>,
+export type PrimaryBundleOut = Omit<
+  Required<Schema<"PrimaryBundleOut">>,
   "items"
 > & {
   items: BundleEventItemOut[];
@@ -157,19 +170,19 @@ export type BundleVariantOut = Omit<
 
 export type MatchResponseOut = Omit<
   Required<Schema<"MatchResponseOut">>,
-  "extracted_profile" | "bundle_variants" | "bonus_on_request_items"
+  "extracted_profile" | "primary_bundle" | "alternative_items"
 > & {
   extracted_profile: ClientQueryExtracted;
-  bundle_variants: BundleVariantOut[];
-  bonus_on_request_items: BundleEventItemOut[];
+  primary_bundle: PrimaryBundleOut | null;
+  alternative_items: BundleEventItemOut[];
 };
 
 export type WorkspaceSelectionOut = Omit<
   Required<Schema<"WorkspaceSelectionOut">>,
-  "bundle_variants" | "bonus_on_request_items"
+  "primary_bundle" | "alternative_items"
 > & {
-  bundle_variants: BundleVariantOut[];
-  bonus_on_request_items: BundleEventItemOut[];
+  primary_bundle: PrimaryBundleOut | null;
+  alternative_items: BundleEventItemOut[];
 };
 
 export type ClientWorkspaceOut = Omit<

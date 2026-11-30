@@ -11,9 +11,12 @@ import type {
   EscalateQuestionIn,
   EscalateQuestionOut,
   EventArchiveOut,
+  EventCreateManualIn,
+  EventDetailOut,
   EventRefreshIn,
   EventRefreshOut,
   EventRefreshStatusOut,
+  EventUpdateIn,
   EventUploadIn,
   EventUploadOut,
   GeneratePitchIn,
@@ -130,10 +133,11 @@ function buildTimedSignal(
   };
 }
 
-async function requestJson<T>(
+async function requestRaw(
   path: string,
-  options: RequestOptions = {}
-): Promise<T> {
+  options: RequestOptions = {},
+  setDefaultJsonContentType = true
+): Promise<Response> {
   const {
     timeoutMs = DEFAULT_TIMEOUT_MS,
     requiresAuth = path.startsWith("/api/manager"),
@@ -146,7 +150,7 @@ async function requestJson<T>(
     typeof FormData !== "undefined" && restOptions.body instanceof FormData;
 
   const headers = new Headers(customHeaders);
-  if (!isFormData && !headers.has("Content-Type")) {
+  if (setDefaultJsonContentType && !isFormData && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
 
@@ -170,7 +174,10 @@ async function requestJson<T>(
     if (externalSignal?.aborted) {
       throw err;
     }
-    if (err instanceof DOMException && (err.name === "TimeoutError" || err.name === "AbortError")) {
+    if (
+      err instanceof DOMException &&
+      (err.name === "TimeoutError" || err.name === "AbortError")
+    ) {
       throw new ApiError(
         408,
         "Сервер не ответил вовремя. Пожалуйста, повторите попытку."
@@ -204,7 +211,44 @@ async function requestJson<T>(
     throw new ApiError(response.status, detail);
   }
 
+  return response;
+}
+
+async function requestJson<T>(
+  path: string,
+  options: RequestOptions = {}
+): Promise<T> {
+  const response = await requestRaw(path, options, true);
   return response.json() as Promise<T>;
+}
+
+async function requestVoid(
+  path: string,
+  options: RequestOptions = {}
+): Promise<void> {
+  await requestRaw(path, options, false);
+}
+
+function parseContentDispositionFilename(
+  headerValue: string | null,
+  fallbackFilename: string
+): string {
+  if (!headerValue) return fallbackFilename;
+  const utf8Match = /filename\*\s*=\s*(?:UTF-8''|utf-8'')([^;]+)/i.exec(
+    headerValue
+  );
+  if (utf8Match?.[1]) {
+    try {
+      return decodeURIComponent(utf8Match[1].trim().replace(/^"|"$/g, ""));
+    } catch {
+      return utf8Match[1].trim().replace(/^"|"$/g, "") || fallbackFilename;
+    }
+  }
+  const asciiMatch = /filename\s*=\s*"?([^";]+)"?/i.exec(headerValue);
+  if (asciiMatch?.[1]) {
+    return asciiMatch[1].trim() || fallbackFilename;
+  }
+  return fallbackFilename;
 }
 
 function buildCatalogQuery(filters?: CatalogEventsFilterParams): string {
@@ -277,6 +321,62 @@ export const apiClient = {
     );
   },
 
+  getEventDetail(eventId: number): Promise<EventDetailOut> {
+    return requestJson<EventDetailOut>(`/api/manager/events/${eventId}`, {
+      timeoutMs: DEFAULT_TIMEOUT_MS,
+    });
+  },
+
+  createEventManual(payload: EventCreateManualIn): Promise<EventDetailOut> {
+    return requestJson<EventDetailOut>("/api/manager/events/manual", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      timeoutMs: LLM_TIMEOUT_MS,
+    });
+  },
+
+  updateEvent(
+    eventId: number,
+    payload: EventUpdateIn
+  ): Promise<EventDetailOut> {
+    return requestJson<EventDetailOut>(`/api/manager/events/${eventId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+      timeoutMs: LLM_TIMEOUT_MS,
+    });
+  },
+
+  async downloadEventDocument(
+    eventId: number,
+    documentId: number,
+    fallbackFilename = "document.pdf"
+  ): Promise<{ blob: Blob; filename: string }> {
+    const response = await requestRaw(
+      `/api/manager/events/${eventId}/documents/${documentId}`,
+      {
+        method: "GET",
+        timeoutMs: 45_000,
+      },
+      false
+    );
+    const blob = await response.blob();
+    const filename = parseContentDispositionFilename(
+      response.headers.get("Content-Disposition"),
+      fallbackFilename
+    );
+    return { blob, filename };
+  },
+
+  deleteEventDocument(eventId: number, documentId: number): Promise<void> {
+    return requestVoid(
+      `/api/manager/events/${eventId}/documents/${documentId}`,
+      {
+        method: "DELETE",
+        timeoutMs: DEFAULT_TIMEOUT_MS,
+      }
+    );
+  },
+
   uploadEventPdf(payload: EventUploadIn): Promise<EventUploadOut> {
     const formData = new FormData();
     if (payload.file) {
@@ -287,6 +387,9 @@ export const apiClient = {
     }
     if (payload.source_url?.trim()) {
       formData.append("source_url", payload.source_url.trim());
+    }
+    if (payload.event_id != null) {
+      formData.append("event_id", String(payload.event_id));
     }
     return requestJson<EventUploadOut>("/api/manager/events/upload-pdf", {
       method: "POST",

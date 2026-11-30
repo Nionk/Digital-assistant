@@ -74,8 +74,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Список клиентов менеджера и алерты горящих дедлайнов Early Bird
-         * @description Возвращает список закрепленных за менеджером клиентов со статусами их последних подборок и панель срочных алертов по мероприятиям с активными скидками раннего бронирования (Early Bird).
+         * Список закрепленных за менеджером клиентов
+         * @description Возвращает список закрепленных за менеджером клиентов со статусами их последних подборок.
          */
         get: operations["get_manager_clients_api_manager_clients_get"];
         put?: never;
@@ -140,8 +140,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Извлечение профиля из заметки (NER), сборка 2 вариантов пакетов и генерация черновика КП
-         * @description Выполняет полный цикл интеллектуального подбора (D-06 + D-07): извлекает параметры из сырой заметки, ранжирует кандидатов через гибридный поиск (pgvector + FTS RRF), собирает 2 варианта пакета и бонусный слот 'Цена по запросу', генерирует текст КП и сохраняет черновик в БД.
+         * Извлечение профиля из заметки (NER), сборка базового пакета с альтернативами и черновика КП
+         * @description Выполняет полный цикл интеллектуального подбора: извлекает параметры из сырой заметки, ранжирует кандидатов с известной ценой через гибридный поиск (pgvector + FTS RRF), собирает оптимальный базовый пакет и пул дополнительных предложений (до 8 шт.), генерирует текст КП и сохраняет черновик в БД.
          */
         post: operations["match_events_for_client_api_manager_clients__client_id__match_post"];
         delete?: never;
@@ -159,8 +159,8 @@ export interface paths {
         };
         get?: never;
         /**
-         * Фиксация выбранного пакета, сохранение текста КП и выпуск публичной ссылки Magic Link
-         * @description Атомарно фиксирует утвержденный менеджером вариант пакета, удаляет альтернативный черновик, валидирует связки (event_id, tariff_id), переводит статус подборки в 'published' и возвращает уникальный UUIDv4 токен витрины.
+         * Фиксация утвержденного пакета, сохранение текста КП и выпуск публичной ссылки Magic Link
+         * @description Атомарно фиксирует утвержденный менеджером пакет (строго с известными ценами), валидирует связки (event_id, tariff_id), переводит статус подборки в 'published' и возвращает уникальный UUIDv4 токен витрины.
          */
         put: operations["publish_selection_api_manager_selections__selection_id__publish_put"];
         post?: never;
@@ -181,7 +181,7 @@ export interface paths {
         put?: never;
         /**
          * Живая перегенерация сопроводительного письма КП через ИИ
-         * @description Валидирует выбранные пары (event_id, tariff_id) по БД, детерминированно пересчитывает стоимость, экономию Early Bird, ближайший дедлайн и календарные накладки в Python, после чего генерирует живое сопроводительное письмо через LLM (с откатом на шаблон при сбое).
+         * @description Валидирует выбранные пары (event_id, tariff_id) по БД, детерминированно пересчитывает итоговую стоимость и календарные накладки в Python, после чего генерирует живое сопроводительное письмо через LLM (с откатом на шаблон при сбое).
          */
         post: operations["generate_selection_pitch_api_manager_selections__selection_id__pitch_post"];
         delete?: never;
@@ -199,7 +199,7 @@ export interface paths {
         };
         /**
          * Каталог отслеживаемых отраслевых мероприятий и тарифов для кабинета менеджера
-         * @description Возвращает полный список активных площадок в базе знаний агентства (форумы, закрытые встречи, конференции, круглые столы) с доступными тарифами и актуальными условиями Early Bird.
+         * @description Возвращает полный список активных площадок в базе знаний агентства (форумы, закрытые встречи, конференции, круглые столы) с тарифами, прикрепленными PDF-документами и метрикой полноты карточки.
          */
         get: operations["get_manager_events_catalog_api_manager_events_get"];
         put?: never;
@@ -221,10 +221,78 @@ export interface paths {
         put?: never;
         /**
          * Ручной импорт и обогащение события через PDF-файл, текст или URL
-         * @description Принимает PDF-брошюру (multipart), сырой текст или внешний URL. Выполняет извлечение структуры через Instructor, сохраняет мероприятие и тарифы в БД.
+         * @description Принимает PDF-брошюру (multipart), сырой текст, внешний URL и опциональный event_id для явной привязки к существующему мероприятию. Извлекает структуру через Instructor, сохраняет оригинал PDF в хранилище документов (event_documents) и обновляет карточку в БД.
          */
         post: operations["upload_event_material_api_manager_events_upload_pdf_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/manager/events/manual": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ручное попольное создание карточки мероприятия
+         * @description Создает новую карточку мероприятия напрямую по полям и тарифам, вычисляет вектор summary_embedding, чанки регламента, статус полноты и количество незаполненных полей.
+         */
+        post: operations["create_event_manual_endpoint_api_manager_events_manual_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/manager/events/{event_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Полная карточка мероприятия (регламент, тарифы, PDF-документы)
+         * @description Возвращает подробную карточку мероприятия, включая full_regulation_markdown, список тарифов, прикрепленные PDF-документы и метрику незаполненных полей.
+         */
+        get: operations["get_event_detail_endpoint_api_manager_events__event_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Попольное редактирование карточки мероприятия и тарифов
+         * @description Частично обновляет поля мероприятия, синхронизирует список тарифов, пересчитывает summary_embedding/чанки/полноту карточки и сбрасывает RAG-кэш.
+         */
+        patch: operations["update_event_manual_endpoint_api_manager_events__event_id__patch"];
+        trace?: never;
+    };
+    "/api/manager/events/{event_id}/documents/{document_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Защищенное скачивание/просмотр PDF-документа мероприятия
+         * @description Возвращает оригинал загруженного PDF-документа мероприятия при валидном JWT-токене с проверкой принадлежности event_id и защитой от path traversal.
+         */
+        get: operations["download_event_document_endpoint_api_manager_events__event_id__documents__document_id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Удаление прикрепленного PDF-документа мероприятия
+         * @description Удаляет бинарный PDF-файл документа с диска (через asyncio.to_thread) и запись из event_documents.
+         */
+        delete: operations["delete_event_document_endpoint_api_manager_events__event_id__documents__document_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -581,6 +649,8 @@ export interface components {
             raw_text?: string | null;
             /** Source Url */
             source_url?: string | null;
+            /** Event Id */
+            event_id?: number | null;
         };
         /**
          * BundleEventItemOut
@@ -640,7 +710,7 @@ export interface components {
             recommended_tariff: components["schemas"]["TariffOptionOut"];
             /**
              * Available Tariffs
-             * @description Все тарифы события, позволяющие менеджеру вручную переключить роль в UI
+             * @description Все тарифы события с известной ценой, позволяющие менеджеру вручную переключить роль в UI
              */
             available_tariffs?: components["schemas"]["TariffOptionOut"][];
             /**
@@ -665,80 +735,6 @@ export interface components {
              * @description Список предупреждений о недостающих данных
              */
             missing_data_warnings?: string[];
-        };
-        /**
-         * BundleVariantOut
-         * @description Один из сгенерированных вариантов пакета мероприятий.
-         */
-        BundleVariantOut: {
-            /**
-             * Bundle Group
-             * @description 1 — Максимальное совпадение по темам (RRF), 2 — Оптимальный по экономии бюджета
-             */
-            bundle_group: number;
-            /**
-             * Bundle Title
-             * @description Заголовок пакета для вкладки в интерфейсе менеджера
-             */
-            bundle_title: string;
-            /**
-             * Items
-             * @description Список мероприятий пакета
-             */
-            items: components["schemas"]["BundleEventItemOut"][];
-            /**
-             * Total Actual Price
-             * @description Итоговая актуальная стоимость всего пакета в рублях
-             */
-            total_actual_price: number;
-            /**
-             * Total Base Price
-             * @description Стоимость пакета без учета скидок раннего бронирования
-             */
-            total_base_price: number;
-            /**
-             * Total Savings
-             * @description Суммарная экономия по скидкам Early Bird в рублях
-             */
-            total_savings: number;
-            /**
-             * Earliest Deadline
-             * @description Ближайшая дата сгорания скидки среди событий пакета
-             */
-            earliest_deadline?: string | null;
-            /**
-             * Is Over Budget Tolerance
-             * @description True, если пакет превышает бюджет клиента в пределах допустимых +10% (требует согласования)
-             * @default false
-             */
-            is_over_budget_tolerance: boolean;
-        };
-        /**
-         * BurningDeadlineOut
-         * @description Информация о горящем дедлайне со скидкой Early Bird (< 72 часов).
-         */
-        BurningDeadlineOut: {
-            /**
-             * Event Id
-             * @description ID мероприятия в БД
-             */
-            event_id: number;
-            /**
-             * Event Title
-             * @description Каноническое название мероприятия
-             */
-            event_title: string;
-            /**
-             * Early Bird Deadline
-             * Format: date
-             * @description Дата сгорания скидки Early Bird
-             */
-            early_bird_deadline: string;
-            /**
-             * Potential Savings
-             * @description Сумма потери скидки в рублях при пропуске дедлайна
-             */
-            potential_savings: number;
         };
         /**
          * CatalogEventItemOut
@@ -801,7 +797,7 @@ export interface components {
             themes?: string[];
             /**
              * Tariffs
-             * @description Доступные тарифы организатора и условия раннего бронирования
+             * @description Доступные тарифы организатора
              */
             tariffs?: components["schemas"]["TariffOptionOut"][];
             /**
@@ -809,6 +805,33 @@ export interface components {
              * @description Официальный сайт мероприятия или страница регистрации
              */
             website_url?: string | null;
+            /**
+             * Source Urls
+             * @description Список ссылок на первоисточники мероприятия
+             */
+            source_urls?: string[];
+            /**
+             * Has Regulation
+             * @description Признак наличия заполненного регламента мероприятия
+             * @default false
+             */
+            has_regulation: boolean;
+            /**
+             * Missing Fields Count
+             * @description Количество незаполненных ключевых полей карточки (0..7)
+             * @default 0
+             */
+            missing_fields_count: number;
+            /**
+             * Missing Fields Labels
+             * @description Человекочитаемые подписи незаполненных обязательных/ключевых полей
+             */
+            missing_fields_labels?: string[];
+            /**
+             * Documents
+             * @description Список прикрепленных PDF-документов мероприятия
+             */
+            documents?: components["schemas"]["EventDocumentOut"][];
             /**
              * Data Status
              * @description Статус полноты карточки: ready, needs_enrichment или archived
@@ -1134,6 +1157,222 @@ export interface components {
             message: string;
         };
         /**
+         * EventCreateManualIn
+         * @description Запрос на ручное попольное создание карточки мероприятия в каталоге менеджера.
+         */
+        EventCreateManualIn: {
+            /**
+             * Canonical Title
+             * @description Официальное название мероприятия
+             */
+            canonical_title: string;
+            /**
+             * Event Format
+             * @description Формат проведения
+             * @enum {string}
+             */
+            event_format: "roundtable" | "business_breakfast" | "forum" | "conference" | "session";
+            /**
+             * City
+             * @description Город проведения
+             */
+            city?: string | null;
+            /**
+             * Is Online
+             * @description Признак онлайн-мероприятия
+             * @default false
+             */
+            is_online: boolean;
+            /**
+             * Venue
+             * @description Площадка проведения или платформа
+             */
+            venue?: string | null;
+            /**
+             * Start Date
+             * Format: date
+             * @description Дата начала (YYYY-MM-DD)
+             */
+            start_date: string;
+            /**
+             * End Date
+             * Format: date
+             * @description Дата окончания (YYYY-MM-DD)
+             */
+            end_date: string;
+            /**
+             * Summary
+             * @description Краткое описание и целевая аудитория
+             */
+            summary: string;
+            /**
+             * Full Regulation Markdown
+             * @description Полный текст регламента и программы в Markdown
+             */
+            full_regulation_markdown?: string | null;
+            /**
+             * Themes
+             * @description Отраслевые тематики
+             */
+            themes?: string[];
+            /**
+             * Source Urls
+             * @description Ссылки на первоисточники (http/https)
+             */
+            source_urls?: string[];
+            /**
+             * Tariffs
+             * @description Список тарифов мероприятия
+             */
+            tariffs?: components["schemas"]["EventTariffWriteIn"][];
+        };
+        /**
+         * EventDetailOut
+         * @description Полная карточка мероприятия (включая Markdown-регламент) для просмотра и редактирования.
+         */
+        EventDetailOut: {
+            /**
+             * Event Id
+             * @description ID события в таблице events
+             */
+            event_id: number;
+            /**
+             * Canonical Title
+             * @description Официальное название мероприятия
+             */
+            canonical_title: string;
+            /**
+             * Event Format
+             * @description Формат проведения
+             * @enum {string}
+             */
+            event_format: "roundtable" | "business_breakfast" | "forum" | "conference" | "session";
+            /**
+             * City
+             * @description Город проведения (None для онлайн)
+             */
+            city?: string | null;
+            /**
+             * Is Online
+             * @description Признак онлайн-мероприятия
+             * @default false
+             */
+            is_online: boolean;
+            /**
+             * Venue
+             * @description Площадка проведения или онлайн-платформа
+             */
+            venue?: string | null;
+            /**
+             * Start Date
+             * Format: date
+             * @description Дата начала (YYYY-MM-DD)
+             */
+            start_date: string;
+            /**
+             * End Date
+             * Format: date
+             * @description Дата окончания (YYYY-MM-DD)
+             */
+            end_date: string;
+            /**
+             * Summary
+             * @description Краткое описание и целевая аудитория площадки
+             */
+            summary: string;
+            /**
+             * Themes
+             * @description Отраслевые теги и направления
+             */
+            themes?: string[];
+            /**
+             * Tariffs
+             * @description Доступные тарифы организатора
+             */
+            tariffs?: components["schemas"]["TariffOptionOut"][];
+            /**
+             * Website Url
+             * @description Официальный сайт мероприятия или страница регистрации
+             */
+            website_url?: string | null;
+            /**
+             * Source Urls
+             * @description Список ссылок на первоисточники мероприятия
+             */
+            source_urls?: string[];
+            /**
+             * Has Regulation
+             * @description Признак наличия заполненного регламента мероприятия
+             * @default false
+             */
+            has_regulation: boolean;
+            /**
+             * Missing Fields Count
+             * @description Количество незаполненных ключевых полей карточки (0..7)
+             * @default 0
+             */
+            missing_fields_count: number;
+            /**
+             * Missing Fields Labels
+             * @description Человекочитаемые подписи незаполненных обязательных/ключевых полей
+             */
+            missing_fields_labels?: string[];
+            /**
+             * Documents
+             * @description Список прикрепленных PDF-документов мероприятия
+             */
+            documents?: components["schemas"]["EventDocumentOut"][];
+            /**
+             * Data Status
+             * @description Статус полноты карточки: ready, needs_enrichment или archived
+             * @default ready
+             * @enum {string}
+             */
+            data_status: "ready" | "needs_enrichment" | "archived";
+            /**
+             * Missing Data Warnings
+             * @description Список предупреждений о недостающих данных
+             */
+            missing_data_warnings?: string[];
+            /**
+             * Full Regulation Markdown
+             * @description Полный структурированный регламент мероприятия в формате Markdown
+             */
+            full_regulation_markdown?: string | null;
+        };
+        /**
+         * EventDocumentOut
+         * @description Метаданные прикрепленного к мероприятию PDF-документа.
+         */
+        EventDocumentOut: {
+            /**
+             * Id
+             * @description ID документа в таблице event_documents
+             */
+            id: number;
+            /**
+             * Original Filename
+             * @description Оригинальное имя загруженного PDF-файла
+             */
+            original_filename: string;
+            /**
+             * File Size Bytes
+             * @description Размер PDF-файла в байтах
+             */
+            file_size_bytes: number;
+            /**
+             * Created At
+             * Format: date-time
+             * @description Дата и время загрузки документа
+             */
+            created_at: string;
+            /**
+             * Is File Available
+             * @description True, если бинарный PDF-файл доступен для скачивания (не удален по сроку хранения)
+             */
+            is_file_available: boolean;
+        };
+        /**
          * EventRefreshIn
          * @description Параметры точечного обновления карточки мероприятия с сайта-первоисточника.
          */
@@ -1227,6 +1466,77 @@ export interface components {
              * @description ISO-время завершения обновления
              */
             finished_at?: string | null;
+        };
+        /**
+         * EventTariffWriteIn
+         * @description Входная схема создания или обновления тарифа мероприятия.
+         */
+        EventTariffWriteIn: {
+            /**
+             * Tariff Id
+             * @description ID существующего тарифа события (None — создание нового тарифа)
+             */
+            tariff_id?: number | null;
+            /**
+             * Tariff Name
+             * @description Название тарифа
+             */
+            tariff_name: string;
+            /**
+             * Participation Role
+             * @description Роль участия
+             * @enum {string}
+             */
+            participation_role: "delegate" | "speaker" | "sponsor";
+            /**
+             * Price
+             * @description Стоимость в рублях (None = По запросу, 0.0 = Бесплатно)
+             */
+            price?: number | null;
+            /**
+             * Is Vat Included
+             * @description True — цена уже включает НДС; False — на бэкенде детерминированно добавляется НДС 20% (×1.2)
+             * @default true
+             */
+            is_vat_included: boolean;
+            /**
+             * Included Benefits
+             * @description Подробный перечень опций, входящих в тариф
+             */
+            included_benefits?: string | null;
+        };
+        /**
+         * EventUpdateIn
+         * @description Запрос на частичное попольное редактирование карточки мероприятия и синхронизацию тарифов.
+         */
+        EventUpdateIn: {
+            /** Canonical Title */
+            canonical_title?: string | null;
+            /** Event Format */
+            event_format?: ("roundtable" | "business_breakfast" | "forum" | "conference" | "session") | null;
+            /** City */
+            city?: string | null;
+            /** Is Online */
+            is_online?: boolean | null;
+            /** Venue */
+            venue?: string | null;
+            /** Start Date */
+            start_date?: string | null;
+            /** End Date */
+            end_date?: string | null;
+            /** Summary */
+            summary?: string | null;
+            /** Full Regulation Markdown */
+            full_regulation_markdown?: string | null;
+            /** Themes */
+            themes?: string[] | null;
+            /** Source Urls */
+            source_urls?: string[] | null;
+            /**
+             * Tariffs
+             * @description Если передано — выполняется полная синхронизация списка тарифов события
+             */
+            tariffs?: components["schemas"]["EventTariffWriteIn"][] | null;
         };
         /**
          * EventUploadOut
@@ -1331,7 +1641,7 @@ export interface components {
         };
         /**
          * ManagerDashboardOut
-         * @description Ответ дашборда менеджера: клиенты и горящие дедлайны.
+         * @description Ответ дашборда менеджера: список закрепленных клиентов.
          */
         ManagerDashboardOut: {
             /**
@@ -1339,11 +1649,6 @@ export interface components {
              * @description Список закрепленных клиентов
              */
             clients: components["schemas"]["ClientSummaryOut"][];
-            /**
-             * Burning Deadlines
-             * @description Алерты: мероприятия, у которых скидка Early Bird сгорает менее чем через 72 часа
-             */
-            burning_deadlines?: components["schemas"]["BurningDeadlineOut"][];
         };
         /**
          * ManagerEventsCatalogOut
@@ -1434,7 +1739,7 @@ export interface components {
         };
         /**
          * MatchResponseOut
-         * @description Результат подбора: извлеченный профиль, два варианта пакета, бонусный слот и черновик КП.
+         * @description Результат подбора: извлеченный профиль, базовый пакет, дополнительные предложения и черновик КП.
          */
         MatchResponseOut: {
             /**
@@ -1449,16 +1754,13 @@ export interface components {
             client_id: number;
             /** @description Извлеченный из заметки профиль потребностей */
             extracted_profile: components["schemas"]["ClientQueryExtracted"];
+            /** @description Оптимальный базовый пакет мероприятий (или None, если подходящих площадок нет) */
+            primary_bundle?: components["schemas"]["PrimaryBundleOut"] | null;
             /**
-             * Bundle Variants
-             * @description Два взаимоисключающих варианта пакета (Вариант №1 и Вариант №2)
+             * Alternative Items
+             * @description Дополнительные предложения для замены или расширения (до 8 мероприятий)
              */
-            bundle_variants: components["schemas"]["BundleVariantOut"][];
-            /**
-             * Bonus On Request Items
-             * @description Бонусный слот: профильные мероприятия с тарифом 'Цена по запросу' (base_price IS NULL)
-             */
-            bonus_on_request_items?: components["schemas"]["BundleEventItemOut"][];
+            alternative_items?: components["schemas"]["BundleEventItemOut"][];
             /**
              * Generated Pitch Text
              * @description Сгенерированный ИИ текст приветственного КП с подтвержденными Python-цифрами
@@ -1466,17 +1768,37 @@ export interface components {
             generated_pitch_text: string;
         };
         /**
+         * PrimaryBundleOut
+         * @description Оптимальный базовый пакет мероприятий под запрос клиента.
+         */
+        PrimaryBundleOut: {
+            /**
+             * Bundle Title
+             * @description Заголовок базового пакета
+             */
+            bundle_title: string;
+            /**
+             * Items
+             * @description Список мероприятий базового пакета
+             */
+            items: components["schemas"]["BundleEventItemOut"][];
+            /**
+             * Total Price
+             * @description Итоговая стоимость базового пакета в рублях
+             */
+            total_price: number;
+            /**
+             * Is Over Budget Tolerance
+             * @description True, если пакет превышает бюджет клиента в пределах допустимых +10% (требует согласования)
+             * @default false
+             */
+            is_over_budget_tolerance: boolean;
+        };
+        /**
          * PublishSelectionIn
          * @description Запрос на фиксацию и публикацию персональной витрины клиенту.
          */
         PublishSelectionIn: {
-            /**
-             * Selected Bundle Group
-             * @description Номер выбранного пакета, который утверждается (1 или 2)
-             * @default 1
-             * @enum {integer}
-             */
-            selected_bundle_group: 1 | 2;
             /**
              * Final Items
              * @description Итоговый список пар (event_id, tariff_id), входящих в витрину клиента
@@ -1520,11 +1842,6 @@ export interface components {
              * @description Итоговая сумма утвержденного пакета
              */
             total_package_price: number;
-            /**
-             * Total Package Savings
-             * @description Суммарная экономия по раннему бронированию
-             */
-            total_package_savings: number;
         };
         /**
          * ScraperPreviewCandidateOut
@@ -2306,26 +2623,10 @@ export interface components {
              */
             participation_role: "delegate" | "speaker" | "sponsor";
             /**
-             * Actual Price
-             * @description Актуальная стоимость с НДС (None = По запросу)
+             * Price
+             * @description Стоимость участия с НДС в рублях (0.0 = Бесплатно)
              */
-            actual_price?: number | null;
-            /**
-             * Base Price
-             * @description Базовая стоимость без скидок
-             */
-            base_price?: number | null;
-            /**
-             * Early Bird Deadline
-             * @description Дата окончания скидки Early Bird
-             */
-            early_bird_deadline?: string | null;
-            /**
-             * Savings
-             * @description Сумма экономии в рублях
-             * @default 0
-             */
-            savings: number;
+            price?: number | null;
             /**
              * Included Benefits
              * @description Что входит в пакет участия
@@ -2391,20 +2692,10 @@ export interface components {
              */
             total_events_count: number;
             /**
-             * Total Actual Price
+             * Total Price
              * @description Итоговая сумма пакета к оплате
              */
-            total_actual_price: number;
-            /**
-             * Total Savings
-             * @description Суммарная экономия клиента при своевременном бронировании
-             */
-            total_savings: number;
-            /**
-             * Min Early Bird Deadline
-             * @description Ближайшая дата дедлайна, до которой необходимо согласовать пакет
-             */
-            min_early_bird_deadline?: string | null;
+            total_price: number;
             /**
              * Items
              * @description Мероприятия утвержденного пакета
@@ -2412,7 +2703,7 @@ export interface components {
             items: components["schemas"]["ShowcaseEventItemOut"][];
             /**
              * Faq Quick Chips
-             * @description 3 фиксированные кнопки быстрых вопросов для выдвижной панели чата
+             * @description 4 фиксированные кнопки быстрых вопросов для выдвижной панели чата
              */
             faq_quick_chips?: string[];
         };
@@ -2438,31 +2729,16 @@ export interface components {
              */
             participation_role: "delegate" | "speaker" | "sponsor";
             /**
-             * Base Price
-             * @description Базовая цена с НДС (None = По запросу)
+             * Price
+             * @description Итоговая цена с НДС в рублях (None = По запросу, 0.0 = Бесплатно)
              */
-            base_price?: number | null;
+            price?: number | null;
             /**
-             * Early Bird Price
-             * @description Цена Early Bird с НДС
+             * Is Vat Included
+             * @description Признак включения НДС в стоимость
+             * @default true
              */
-            early_bird_price?: number | null;
-            /**
-             * Early Bird Deadline
-             * @description Дедлайн действия цены раннего бронирования
-             */
-            early_bird_deadline?: string | null;
-            /**
-             * Actual Price
-             * @description Актуальная цена на сегодня с учетом даты Early Bird
-             */
-            actual_price?: number | null;
-            /**
-             * Savings
-             * @description Экономия в рублях при бронировании до дедлайна Early Bird
-             * @default 0
-             */
-            savings: number;
+            is_vat_included: boolean;
             /**
              * Included Benefits
              * @description Что включено в тариф (билеты, нетворкинг, опции)
@@ -2523,16 +2799,13 @@ export interface components {
              * @description Зафиксированный лимит бюджета подборки
              */
             total_budget_limit: number;
+            /** @description Восстановленный базовый пакет мероприятий (bundle_group = 1) */
+            primary_bundle?: components["schemas"]["PrimaryBundleOut"] | null;
             /**
-             * Bundle Variants
-             * @description Восстановленные варианты пакетов мероприятий
+             * Alternative Items
+             * @description Восстановленные дополнительные предложения (bundle_group = 2)
              */
-            bundle_variants?: components["schemas"]["BundleVariantOut"][];
-            /**
-             * Bonus On Request Items
-             * @description Бонусные мероприятия по запросу (для совместимости со схемой конструктора)
-             */
-            bonus_on_request_items?: components["schemas"]["BundleEventItemOut"][];
+            alternative_items?: components["schemas"]["BundleEventItemOut"][];
             /**
              * Generated Pitch Text
              * @description Сохраненный текст сопроводительного письма КП
@@ -2913,6 +3186,181 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["EventUploadOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_event_manual_endpoint_api_manager_events_manual_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EventCreateManualIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_event_detail_endpoint_api_manager_events__event_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_event_manual_endpoint_api_manager_events__event_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EventUpdateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_event_document_endpoint_api_manager_events__event_id__documents__document_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: number;
+                document_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Бинарный PDF-файл прикрепленного документа */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            /** @description Некорректный путь к файлу документа */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Документ не найден или файл удален по сроку хранения */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_event_document_endpoint_api_manager_events__event_id__documents__document_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: number;
+                document_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
