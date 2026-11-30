@@ -4,41 +4,27 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-control text-sm font-medium transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pine/30 disabled:pointer-events-none disabled:opacity-50 active:scale-[0.99]",
+  "ex-focus-ring inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-[6px] text-sm font-medium transition-colors duration-150 disabled:pointer-events-none disabled:opacity-45 active:scale-[0.985]",
   {
     variants: {
       variant: {
-        primary:
-          "bg-pine text-white shadow-sm hover:bg-pine-hover",
-        secondary:
-          "bg-surface-muted text-ink hover:bg-border/60 border border-border",
-        outline:
-          "bg-surface text-ink border border-border hover:bg-surface-hover hover:border-border-strong",
-        ghost:
-          "text-ink-secondary hover:bg-surface-muted hover:text-ink",
-        sage:
-          "bg-sage text-white shadow-sm hover:bg-pine",
-        sageTint:
-          "bg-sage-tint text-sage border border-sage-border hover:bg-sage/15",
-        terracotta:
-          "bg-terracotta text-white shadow-sm hover:bg-terracotta-hover",
-        terracottaTint:
-          "bg-terracotta-tint text-terracotta border border-terracotta-border hover:bg-terracotta/15",
-        monolith:
-          "btn-monolith text-[#F4EFE6]",
-        gold:
-          "btn-monolith text-[#F4EFE6]",
+        cta: "ex-btn-cta font-semibold",
+        control: "ex-control font-medium",
+        soft: "ex-action-soft font-medium",
+        subtleGhost: "ex-btn-ghost font-medium",
+        dangerControl:
+          "ex-control font-medium hover:border-[var(--dot-danger)]",
       },
       size: {
         xs: "h-7 px-2.5 text-xs",
         sm: "h-8 px-3 text-xs",
-        md: "h-9 px-4 text-sm",
-        lg: "h-11 px-5 text-sm font-semibold",
+        md: "h-9 px-4 text-xs sm:text-sm",
+        lg: "h-10 px-5 text-sm font-semibold",
         icon: "h-8 w-8 p-0",
       },
     },
     defaultVariants: {
-      variant: "primary",
+      variant: "cta",
       size: "md",
     },
   }
@@ -63,4 +49,3 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
   }
 );
 Button.displayName = "Button";
-

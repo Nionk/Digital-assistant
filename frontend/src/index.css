@@ -2,102 +2,412 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ============================================================================
+   EXEDRA DESIGN SYSTEM — «Травертин и Кортен» (Light-first + Dark-ready)
+   ============================================================================ */
+
 @layer base {
-  :root {
-    color-scheme: dark;
-    --canvas: #0B0E12;
-    --surface: #161B22;
-    --surface-muted: #1A2028;
-    --border-subtle: #262D35;
-    --border-strong: #38414F;
-    --ink: #F3F4F6;
-    --ink-secondary: #D1D5DB;
-    --ink-muted: #8E95A0;
-    --pine: #16382c;
-    --sage: #2d6a4f;
-    --sage-tint: #0B2528;
-    --terracotta: #c85a32;
-    --terracotta-tint: #28131E;
+  :root,
+  [data-theme="light"] {
+    color-scheme: light;
+    --bg-canvas: #F5F3EE;
+    --bg-surface: #FFFFFF;
+    --bg-well: #ECE9E2;
+    --bg-hover: #F7F5F0;
+    --glass-bar: rgba(247, 245, 240, 0.85);
+    --glass-popover: rgba(255, 255, 255, 0.96);
+    --scrim-modal: rgba(23, 21, 18, 0.34);
+    --scrim-drawer: rgba(23, 21, 18, 0.28);
+    --border-hairline: rgba(24, 22, 19, 0.09);
+    --border-control: rgba(24, 22, 19, 0.14);
+    --border-strong: rgba(24, 22, 19, 0.25);
+    --ink-primary: #171512;
+    --ink-secondary: #4D4841;
+    --ink-muted: #756F66;
+    --cta-bg: #191815;
+    --cta-hover: #2E2B26;
+    --cta-fg: #FAF9F6;
+    --accent: #9A4D2A;
+    --accent-soft: #F8F0EB;
+    --logo-color: #826229;
+    --dot-success: #1E7A56;
+    --dot-warning: #B86E14;
+    --dot-danger: #B33645;
+    --dot-neutral: #8A847B;
+    --shadow-sheet: 0 1px 2px rgba(24, 22, 19, 0.04);
+    --shadow-sheet-hover: 0 10px 24px -10px rgba(24, 22, 19, 0.12), 0 2px 6px rgba(24, 22, 19, 0.04);
+    --shadow-control: 0 1px 1px rgba(24, 22, 19, 0.03);
+    --shadow-popover: 0 12px 30px -6px rgba(24, 22, 19, 0.15), 0 2px 6px rgba(24, 22, 19, 0.05);
+    --shadow-drawer: -12px 0 36px rgba(24, 22, 19, 0.14);
+    --shadow-modal: 0 24px 60px -12px rgba(24, 22, 19, 0.22), 0 4px 16px rgba(24, 22, 19, 0.08);
+    --ring-focus: 0 0 0 2px #FFFFFF, 0 0 0 4px #9A4D2A;
+    --ease-arch: cubic-bezier(0.22, 1, 0.36, 1);
   }
 
-  /* Глобальное подавление белого цвета в кольцах Tailwind и подсветки тапа */
+  [data-theme="dark"] {
+    color-scheme: dark;
+    --bg-canvas: #11100E;
+    --bg-surface: #181715;
+    --bg-well: #22201D;
+    --bg-hover: #211F1C;
+    --glass-bar: rgba(20, 19, 17, 0.85);
+    --glass-popover: rgba(26, 25, 22, 0.97);
+    --scrim-modal: rgba(10, 9, 8, 0.58);
+    --scrim-drawer: rgba(10, 9, 8, 0.52);
+    --border-hairline: rgba(245, 243, 238, 0.09);
+    --border-control: rgba(245, 243, 238, 0.15);
+    --border-strong: rgba(245, 243, 238, 0.26);
+    --ink-primary: #F2EFE9;
+    --ink-secondary: #C3BCB0;
+    --ink-muted: #938C80;
+    --cta-bg: #F2EFE9;
+    --cta-hover: #FFFFFF;
+    --cta-fg: #141311;
+    --accent: #DC8D5E;
+    --accent-soft: rgba(220, 141, 94, 0.11);
+    --logo-color: #D6B26B;
+    --dot-success: #58BE92;
+    --dot-warning: #E0A84E;
+    --dot-danger: #E27A85;
+    --dot-neutral: #7E786E;
+    --shadow-sheet: 0 1px 2px rgba(0, 0, 0, 0.32);
+    --shadow-sheet-hover: 0 12px 28px -10px rgba(0, 0, 0, 0.62);
+    --shadow-control: 0 1px 1px rgba(0, 0, 0, 0.24);
+    --shadow-popover: 0 16px 36px -6px rgba(0, 0, 0, 0.68);
+    --shadow-drawer: -12px 0 40px rgba(0, 0, 0, 0.68);
+    --shadow-modal: 0 28px 64px -12px rgba(0, 0, 0, 0.78);
+    --ring-focus: 0 0 0 2px #181715, 0 0 0 4px #DC8D5E;
+    --ease-arch: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
   *,
   ::before,
   ::after {
-    --tw-ring-offset-color: transparent !important;
-    --tw-ring-offset-width: 0px !important;
     -webkit-tap-highlight-color: transparent;
   }
 
   html {
-    color-scheme: dark;
-    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    background-color: #0B0E12;
-    color: #F3F4F6;
-    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    font-family: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background-color: var(--bg-canvas);
+    color: var(--ink-primary);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 
   body {
     margin: 0;
     min-height: 100vh;
-    background-color: #0B0E12;
-    color: #F3F4F6;
+    background-color: var(--bg-canvas);
+    color: var(--ink-primary);
     overflow-x: clip;
   }
 
-  /* Полное подавление браузерных белых контуров (outline) и вспышек при любых состояниях */
-  input,
-  textarea,
-  select,
-  button {
-    -webkit-tap-highlight-color: transparent !important;
-    outline: none !important;
-  }
-
-  input:focus,
-  textarea:focus,
-  select:focus,
-  button:focus,
-  input:focus-visible,
-  textarea:focus-visible,
-  select:focus-visible,
-  button:focus-visible,
-  input:active,
-  textarea:active,
-  select:active,
-  button:active {
-    outline: none !important;
-    -webkit-tap-highlight-color: transparent !important;
-  }
-
-  /* Тёмный вид иконки календаря в input[type="date"] */
-  input[type="date"]::-webkit-calendar-picker-indicator {
-    filter: invert(0.8) sepia(1) saturate(3) hue-rotate(5deg);
-    cursor: pointer;
-    opacity: 0.75;
-    transition: opacity 0.15s ease;
-  }
-
-  input[type="date"]::-webkit-calendar-picker-indicator:hover {
-    opacity: 1;
-  }
-
-  /* Подавление светлого/синего фона браузерного автозаполнения */
-  input:-webkit-autofill,
-  input:-webkit-autofill:hover,
-  input:-webkit-autofill:focus,
-  input:-webkit-autofill:active,
-  textarea:-webkit-autofill,
-  textarea:-webkit-autofill:hover,
-  textarea:-webkit-autofill:focus,
-  select:-webkit-autofill,
-  select:-webkit-autofill:hover,
-  select:-webkit-autofill:focus {
-    -webkit-box-shadow: 0 0 0 1000px #12161A inset !important;
-    box-shadow: 0 0 0 1000px #12161A inset !important;
-    -webkit-text-fill-color: #F1F5F9 !important;
-    caret-color: #F1F5F9 !important;
+  /* Автозаполнение браузера под активную тему */
+  [data-theme="light"] input:-webkit-autofill,
+  [data-theme="light"] textarea:-webkit-autofill,
+  [data-theme="light"] select:-webkit-autofill {
+    -webkit-box-shadow: 0 0 0 1000px #FFFFFF inset !important;
+    box-shadow: 0 0 0 1000px #FFFFFF inset !important;
+    -webkit-text-fill-color: #171512 !important;
+    caret-color: #171512 !important;
     transition: background-color 5000s ease-in-out 0s;
+  }
+
+  [data-theme="dark"] input:-webkit-autofill,
+  [data-theme="dark"] textarea:-webkit-autofill,
+  [data-theme="dark"] select:-webkit-autofill {
+    -webkit-box-shadow: 0 0 0 1000px #181715 inset !important;
+    box-shadow: 0 0 0 1000px #181715 inset !important;
+    -webkit-text-fill-color: #F2EFE9 !important;
+    caret-color: #F2EFE9 !important;
+    transition: background-color 5000s ease-in-out 0s;
+  }
+}
+
+/* ============================================================================
+   АРХИТЕКТУРНЫЕ ПОВЕРХНОСТИ И ПРИМИТИВЫ EXEDRA (60–120 FPS GPU BUDGET)
+   ============================================================================ */
+
+@layer components {
+  .ex-sheet {
+    background-color: var(--bg-surface);
+    border: 1px solid var(--border-hairline);
+    border-radius: 10px;
+    box-shadow: var(--shadow-sheet);
+  }
+
+  .ex-card-lift {
+    background-color: var(--bg-surface);
+    border: 1px solid var(--border-hairline);
+    border-radius: 10px;
+    box-shadow: var(--shadow-sheet);
+    transition:
+      transform 220ms var(--ease-arch),
+      box-shadow 220ms var(--ease-arch),
+      border-color 180ms var(--ease-arch);
+    will-change: transform;
+  }
+
+  .ex-card-lift:hover {
+    transform: translate3d(0, -2px, 0);
+    box-shadow: var(--shadow-sheet-hover);
+    border-color: var(--border-control);
+  }
+
+  .ex-control {
+    background-color: var(--bg-surface);
+    color: var(--ink-primary);
+    border: 1px solid var(--border-control);
+    border-radius: 6px;
+    box-shadow: var(--shadow-control);
+    transition:
+      border-color 150ms var(--ease-arch),
+      background-color 150ms var(--ease-arch),
+      transform 120ms var(--ease-arch);
+  }
+
+  .ex-control:hover:not(:disabled) {
+    border-color: var(--border-strong);
+    background-color: var(--bg-hover);
+  }
+
+  .ex-control:active:not(:disabled) {
+    transform: scale(0.985);
+  }
+
+  .ex-input {
+    background-color: var(--bg-surface);
+    color: var(--ink-primary);
+    border: 1px solid var(--border-control);
+    border-radius: 6px;
+    box-shadow: var(--shadow-control);
+    transition: border-color 150ms var(--ease-arch), box-shadow 150ms var(--ease-arch);
+  }
+
+  .ex-input::placeholder {
+    color: var(--ink-muted);
+  }
+
+  .ex-input:hover:not(:disabled) {
+    border-color: var(--border-strong);
+  }
+
+  .ex-input:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent-soft);
+  }
+
+  .ex-chip-toggle {
+    background-color: var(--bg-surface);
+    color: var(--ink-secondary);
+    border: 1px solid var(--border-control);
+    border-radius: 6px;
+    transition:
+      background-color 140ms var(--ease-arch),
+      color 140ms var(--ease-arch),
+      border-color 140ms var(--ease-arch),
+      transform 110ms var(--ease-arch);
+  }
+
+  .ex-chip-toggle:not([data-active="true"]):hover:not(:disabled) {
+    border-color: var(--border-strong);
+    color: var(--ink-primary);
+    background-color: var(--bg-hover);
+  }
+
+  .ex-chip-toggle:active:not(:disabled) {
+    transform: scale(0.975);
+  }
+
+  .ex-chip-toggle[data-active="true"] {
+    background-color: var(--cta-bg);
+    color: var(--cta-fg);
+    border-color: var(--cta-bg);
+  }
+
+  .ex-chip-toggle[data-active="true"]:hover:not(:disabled) {
+    background-color: var(--cta-hover);
+    border-color: var(--cta-hover);
+    color: var(--cta-fg);
+  }
+
+  .ex-action-soft {
+    background-color: var(--bg-hover);
+    color: var(--ink-primary);
+    border: 1px solid var(--border-hairline);
+    border-radius: 6px;
+    transition:
+      background-color 150ms var(--ease-arch),
+      border-color 150ms var(--ease-arch);
+  }
+
+  .ex-action-soft:hover:not(:disabled) {
+    background-color: var(--bg-well);
+    border-color: var(--border-control);
+  }
+
+  .ex-action-soft .ex-arrow {
+    color: var(--ink-muted);
+    transition:
+      transform 180ms var(--ease-arch),
+      color 150ms ease;
+  }
+
+  .ex-action-soft:hover:not(:disabled) .ex-arrow {
+    transform: translate3d(2px, 0, 0);
+    color: var(--accent);
+  }
+
+  .ex-btn-cta {
+    background-color: var(--cta-bg);
+    color: var(--cta-fg);
+    border-radius: 6px;
+    transition:
+      background-color 150ms var(--ease-arch),
+      transform 120ms var(--ease-arch);
+  }
+
+  .ex-btn-cta:hover:not(:disabled) {
+    background-color: var(--cta-hover);
+  }
+
+  .ex-btn-cta:active:not(:disabled) {
+    transform: scale(0.985);
+  }
+
+  .ex-btn-ghost {
+    color: var(--ink-secondary);
+    border-radius: 6px;
+    transition:
+      background-color 150ms var(--ease-arch),
+      color 150ms var(--ease-arch);
+  }
+
+  .ex-btn-ghost:hover:not(:disabled) {
+    background-color: var(--bg-well);
+    color: var(--ink-primary);
+  }
+
+  /* Уровень 3: Архитектурное матовое стекло (строго для перекрывающих слоёв) */
+  .ex-glass-bar {
+    background-color: var(--glass-bar);
+    backdrop-filter: blur(12px) saturate(125%);
+    -webkit-backdrop-filter: blur(12px) saturate(125%);
+  }
+
+  .ex-glass-popover {
+    background-color: var(--glass-popover);
+    backdrop-filter: blur(14px) saturate(125%);
+    -webkit-backdrop-filter: blur(14px) saturate(125%);
+    border: 1px solid var(--border-control);
+    border-radius: 10px;
+    box-shadow: var(--shadow-popover);
+  }
+
+  /* 60 FPS blur-backdrop для модалок и шторок (фиксированный радиус + GPU opacity) */
+  .ex-scrim-modal {
+    background-color: var(--scrim-modal);
+    backdrop-filter: blur(8px) saturate(115%);
+    -webkit-backdrop-filter: blur(8px) saturate(115%);
+    transform: translateZ(0);
+    will-change: opacity;
+  }
+
+  .ex-scrim-drawer {
+    background-color: var(--scrim-drawer);
+    backdrop-filter: blur(6px) saturate(115%);
+    -webkit-backdrop-filter: blur(6px) saturate(115%);
+    transform: translateZ(0);
+    will-change: opacity;
+  }
+
+  /* CSS-аккордеон без JS height:auto reflow и без ClearType subpixel jitter */
+  .ex-acc {
+    display: grid;
+    grid-template-rows: 0fr;
+    transition: grid-template-rows 240ms var(--ease-arch);
+  }
+
+  .ex-acc[data-open="true"] {
+    grid-template-rows: 1fr;
+  }
+
+  .ex-acc-inner {
+    min-height: 0;
+    overflow: hidden;
+    opacity: 0;
+    visibility: hidden;
+    transition:
+      opacity 180ms var(--ease-arch),
+      visibility 0ms linear 240ms;
+  }
+
+  .ex-acc[data-open="true"] .ex-acc-inner {
+    opacity: 1;
+    visibility: visible;
+    transition:
+      opacity 180ms var(--ease-arch),
+      visibility 0ms;
+  }
+
+  /* Согласование золотого логотипа EXEDRA со светлым травертином и тёмным фоном */
+  [data-theme="light"] .ex-logo-mark {
+    filter: brightness(0.72) contrast(1.12) saturate(0.92);
+  }
+
+  [data-theme="dark"] .ex-logo-mark {
+    filter: none;
+  }
+
+  .ex-focus-ring:focus-visible {
+    outline: none;
+    box-shadow: var(--ring-focus);
+  }
+
+  /* Ступенчатый ползунок бюджета (для Этапа 2) */
+  .ex-budget-slider {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 6px;
+    border-radius: 999px;
+    outline: none;
+    cursor: pointer;
+  }
+
+  .ex-budget-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 18px;
+    height: 18px;
+    border-radius: 999px;
+    background: var(--bg-surface);
+    border: 2.5px solid var(--cta-bg);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
+    cursor: grab;
+    transition: transform 140ms var(--ease-arch), border-color 140ms ease;
+  }
+
+  .ex-budget-slider::-webkit-slider-thumb:hover {
+    transform: scale(1.12);
+    border-color: var(--accent);
+  }
+
+  .ex-budget-slider::-webkit-slider-thumb:active {
+    cursor: grabbing;
+    transform: scale(1.06);
+    border-color: var(--accent);
+  }
+
+  .ex-budget-slider::-moz-range-thumb {
+    width: 18px;
+    height: 18px;
+    border-radius: 999px;
+    background: var(--bg-surface);
+    border: 2.5px solid var(--cta-bg);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
+    cursor: grab;
   }
 }
 
@@ -106,28 +416,29 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* Выразительный благородный золотой скроллбар для всего сайта и контейнеров */
+  .ex-scroll-stable {
+    scrollbar-gutter: stable;
+  }
+
+  /* Спокойные скроллбары под активную тему */
   ::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
+    width: 7px;
+    height: 7px;
   }
 
   ::-webkit-scrollbar-track {
-    background: #0E1216;
+    background: transparent;
   }
 
   ::-webkit-scrollbar-thumb {
-    background: linear-gradient(180deg, #7C5A20 0%, #A88238 50%, #C8A961 100%);
+    background: var(--border-strong);
     border-radius: 9999px;
-    border: 1.5px solid #0E1216;
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    background: linear-gradient(180deg, #A88238 0%, #C8A961 50%, #E5C378 100%);
-    box-shadow: 0 0 10px rgba(229, 195, 120, 0.45);
+    background: var(--ink-muted);
   }
 
-  /* Компактный золотой скроллбар для выпадающих меню, списков и панелей */
   .scrollbar-thin::-webkit-scrollbar {
     width: 5px;
     height: 5px;
@@ -138,86 +449,41 @@
   }
 
   .scrollbar-thin::-webkit-scrollbar-thumb {
-    background: linear-gradient(180deg, #7C5A20, #C8A961);
+    background: var(--border-control);
     border-radius: 9999px;
   }
 
   .scrollbar-thin::-webkit-scrollbar-thumb:hover {
-    background: #E5C378;
-    box-shadow: 0 0 8px rgba(229, 195, 120, 0.5);
+    background: var(--border-strong);
   }
 
   * {
     scrollbar-width: thin;
-    scrollbar-color: #A88238 #0E1216;
+    scrollbar-color: var(--border-strong) transparent;
   }
 }
 
-/* Обсидиановый монолит с фаской из темной латуни (Executive Obsidian Monolith) */
-.btn-monolith,
-.btn-gold-ingot {
-  position: relative !important;
-  background: linear-gradient(180deg, #222933 0%, #171C23 100%) !important;
-  color: #F4EFE6 !important;
-  font-weight: 600 !important;
-  border: 1px solid rgba(197, 160, 89, 0.45) !important;
-  box-shadow: 
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.12),
-    inset 0 -1px 0 0 rgba(0, 0, 0, 0.4),
-    0 2px 8px rgba(0, 0, 0, 0.45) !important;
-  transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1) !important;
-  cursor: pointer;
+@keyframes exPulseSoft {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.4;
+  }
 }
 
-.btn-monolith:hover:not(:disabled),
-.btn-gold-ingot:hover:not(:disabled) {
-  background: linear-gradient(180deg, #2A3340 0%, #1D242E 100%) !important;
-  border-color: rgba(229, 195, 120, 0.75) !important;
-  color: #FFFFFF !important;
-  box-shadow: 
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.2),
-    0 4px 16px rgba(0, 0, 0, 0.6),
-    0 0 14px rgba(197, 160, 89, 0.15) !important;
-  transform: translateY(-1px);
+.ex-pulse-dot {
+  animation: exPulseSoft 2.2s ease-in-out infinite;
 }
 
-.btn-monolith:active:not(:disabled),
-.btn-gold-ingot:active:not(:disabled) {
-  transform: scale(0.985);
-  background: #14181F !important;
-  border-color: rgba(197, 160, 89, 0.6) !important;
-  box-shadow: 
-    inset 0 2px 4px 0 rgba(0, 0, 0, 0.6),
-    0 1px 2px rgba(0, 0, 0, 0.3) !important;
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
-
-.btn-monolith:disabled,
-.btn-gold-ingot:disabled {
-  opacity: 0.45 !important;
-  border-color: #333C48 !important;
-  background: #161B22 !important;
-  color: #8E95A0 !important;
-  box-shadow: none !important;
-  transform: none !important;
-  cursor: not-allowed;
-}
-
-.btn-monolith .monolith-icon,
-.btn-gold-ingot .monolith-icon {
-  color: #E5C378 !important;
-  transition: color 0.18s ease;
-}
-
-.btn-monolith:hover:not(:disabled) .monolith-icon,
-.btn-gold-ingot:hover:not(:disabled) .monolith-icon {
-  color: #F5E6A3 !important;
-}
-
-/* Тактильное микрозерно для клиентской витрины (Вариант 1) */
-.luxury-noise-bg {
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 240 240' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)' opacity='0.035'/%3E%3C/svg%3E");
-  background-repeat: repeat;
-}
-
-
-

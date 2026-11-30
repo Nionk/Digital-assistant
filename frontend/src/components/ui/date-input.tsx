@@ -23,8 +23,19 @@ const WEEKDAYS_SHORT = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"] 
 const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const RU_DATE_RE = /^(\d{2})\.(\d{2})\.(\d{4})$/;
 
-function isValidCalendarParts(year: number, month: number, day: number): boolean {
-  if (year < 1900 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) {
+function isValidCalendarParts(
+  year: number,
+  month: number,
+  day: number
+): boolean {
+  if (
+    year < 1900 ||
+    year > 2100 ||
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > 31
+  ) {
     return false;
   }
   const probe = new Date(year, month - 1, day);
@@ -42,7 +53,9 @@ function toIsoDate(year: number, month: number, day: number): string {
   return `${y}-${m}-${d}`;
 }
 
-function parseIsoParts(iso: string): { year: number; month: number; day: number } | null {
+function parseIsoParts(
+  iso: string
+): { year: number; month: number; day: number } | null {
   const match = ISO_DATE_RE.exec(iso.trim());
   if (!match) return null;
   const year = Number(match[1]);
@@ -89,9 +102,11 @@ interface CalendarDayCell {
   inCurrentMonth: boolean;
 }
 
-function buildCalendarGrid(viewYear: number, viewMonth: number): CalendarDayCell[] {
+function buildCalendarGrid(
+  viewYear: number,
+  viewMonth: number
+): CalendarDayCell[] {
   const firstDayOfMonth = new Date(viewYear, viewMonth - 1, 1);
-  // Преобразуем JS-день (0=Вс..6=Сб) к понедельнику первым (0=Пн..6=Вс)
   const leadingEmpty = (firstDayOfMonth.getDay() + 6) % 7;
   const gridStart = new Date(viewYear, viewMonth - 1, 1 - leadingEmpty);
 
@@ -129,9 +144,8 @@ export interface DateInputProps {
 }
 
 /**
- * Переиспользуемый тёмный date-input + календарный popover в формате ДД.ММ.ГГГГ.
- * Наружу всегда принимает и отдаёт строгий ISO YYYY-MM-DD (или ""),
- * не зависит от локали браузера и поддерживает клавиатурный ввод и быструю очистку.
+ * Переиспользуемый date-input + стеклянный календарный popover в формате ДД.ММ.ГГГГ
+ * (адаптивный Light + Dark «Травертин и Кортен»).
  */
 export function DateInput({
   value,
@@ -266,13 +280,13 @@ export function DateInput({
           aria-invalid={ariaInvalid}
           maxLength={10}
           className={cn(
-            "h-7 w-[124px] rounded-[4px] border bg-[#12161A] pl-2 text-[11px] text-white placeholder:text-[#8E95A0] tabular-nums outline-none transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50",
-            hasContent ? "pr-11" : "pr-7",
-            ariaInvalid
-              ? "border-[#EF4444] focus:border-[#EF4444]"
-              : "border-[#262D35] focus:border-[#E5C378] focus:shadow-[0_0_0_1px_rgba(229,195,120,0.25)]",
+            "ex-input h-8 w-[126px] pl-2.5 text-xs tabular-nums disabled:cursor-not-allowed disabled:opacity-45",
+            hasContent ? "pr-12" : "pr-8",
             inputClassName
           )}
+          style={
+            ariaInvalid ? { borderColor: "var(--dot-danger)" } : undefined
+          }
         />
 
         {hasContent && !disabled && (
@@ -281,7 +295,8 @@ export function DateInput({
             onClick={handleClear}
             aria-label="Очистить дату"
             title="Очистить дату"
-            className="absolute right-6 flex h-4 w-4 items-center justify-center rounded text-[#8E95A0] transition-colors hover:text-[#EF4444] cursor-pointer"
+            className="absolute right-6 flex h-4 w-4 items-center justify-center rounded transition-colors cursor-pointer"
+            style={{ color: "var(--ink-muted)" }}
           >
             <X className="h-3 w-3" strokeWidth={2} />
           </button>
@@ -293,10 +308,10 @@ export function DateInput({
             disabled={disabled}
             aria-label="Открыть календарь"
             title="Выбрать дату в календаре"
-            className={cn(
-              "absolute right-1.5 flex h-5 w-5 items-center justify-center rounded text-[#E5C378]/85 transition-colors hover:text-[#E5C378] disabled:opacity-50 cursor-pointer",
-              open && "text-[#E5C378]"
-            )}
+            className="ex-focus-ring absolute right-1.5 flex h-5 w-5 items-center justify-center rounded transition-colors disabled:opacity-45 cursor-pointer"
+            style={{
+              color: open ? "var(--accent)" : "var(--ink-muted)",
+            }}
           >
             <Calendar className="h-3.5 w-3.5" strokeWidth={1.75} />
           </button>
@@ -308,19 +323,23 @@ export function DateInput({
           align={align}
           sideOffset={6}
           collisionPadding={12}
-          className="z-[10050] w-[264px] rounded-[8px] border border-[#7C5A20]/80 bg-[#12161A] p-3 text-white shadow-[0_18px_40px_rgba(0,0,0,0.85)] outline-none"
+          className="ex-glass-popover z-[10050] w-[264px] p-3 outline-none"
+          style={{ color: "var(--ink-primary)" }}
         >
-          <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[#21262F]">
+          <div
+            className="flex items-center justify-between gap-2 border-b pb-2.5"
+            style={{ borderColor: "var(--border-hairline)" }}
+          >
             <button
               type="button"
               onClick={() => shiftMonth(-1)}
               aria-label="Предыдущий месяц"
-              className="flex h-6 w-6 items-center justify-center rounded-[4px] border border-[#262D35] bg-[#161B22] text-[#D1D5DB] transition-colors hover:border-[#E5C378] hover:text-[#E5C378] cursor-pointer"
+              className="ex-control ex-focus-ring flex h-6 w-6 items-center justify-center cursor-pointer"
             >
               <ChevronLeft className="h-3.5 w-3.5" />
             </button>
 
-            <span className="font-serif italic text-xs font-semibold text-[#E5C378] select-none">
+            <span className="text-xs font-semibold select-none">
               {MONTHS_NOMINATIVE[viewMonth - 1]} {viewYear}
             </span>
 
@@ -328,7 +347,7 @@ export function DateInput({
               type="button"
               onClick={() => shiftMonth(1)}
               aria-label="Следующий месяц"
-              className="flex h-6 w-6 items-center justify-center rounded-[4px] border border-[#262D35] bg-[#161B22] text-[#D1D5DB] transition-colors hover:border-[#E5C378] hover:text-[#E5C378] cursor-pointer"
+              className="ex-control ex-focus-ring flex h-6 w-6 items-center justify-center cursor-pointer"
             >
               <ChevronRight className="h-3.5 w-3.5" />
             </button>
@@ -338,7 +357,8 @@ export function DateInput({
             {WEEKDAYS_SHORT.map((wd) => (
               <span
                 key={wd}
-                className="py-1 text-[11px] font-medium text-[#8E95A0] select-none"
+                className="py-1 text-xs font-medium select-none"
+                style={{ color: "var(--ink-muted)" }}
               >
                 {wd}
               </span>
@@ -355,15 +375,29 @@ export function DateInput({
                   aria-label={formatIsoToRu(cell.iso)}
                   aria-pressed={isSelected}
                   className={cn(
-                    "flex h-7 w-full items-center justify-center rounded-[4px] text-xs tabular-nums transition-colors cursor-pointer",
-                    isSelected
-                      ? "bg-[#E5C378] font-bold text-[#1A1405]"
-                      : isToday
-                        ? "border border-[#7C5A20] bg-[#1E190E] font-semibold text-[#E5C378] hover:border-[#E5C378]"
-                        : cell.inCurrentMonth
-                          ? "text-[#F3F4F6] hover:bg-[#1E252E] hover:text-[#E5C378]"
-                          : "text-[#8E95A0]/55 hover:bg-[#161B22] hover:text-[#D1D5DB]"
+                    "flex h-7 w-full items-center justify-center rounded-[5px] text-xs tabular-nums transition-colors cursor-pointer",
+                    !isSelected && "hover:bg-[var(--bg-well)]"
                   )}
+                  style={
+                    isSelected
+                      ? {
+                          backgroundColor: "var(--cta-bg)",
+                          color: "var(--cta-fg)",
+                          fontWeight: 600,
+                        }
+                      : isToday
+                        ? {
+                            border: "1px solid var(--accent)",
+                            color: "var(--accent)",
+                            fontWeight: 600,
+                          }
+                        : {
+                            color: cell.inCurrentMonth
+                              ? "var(--ink-primary)"
+                              : "var(--ink-muted)",
+                            opacity: cell.inCurrentMonth ? 1 : 0.45,
+                          }
+                  }
                 >
                   {cell.day}
                 </button>
@@ -371,11 +405,14 @@ export function DateInput({
             })}
           </div>
 
-          <div className="mt-2.5 flex items-center justify-between border-t border-[#21262F] pt-2">
+          <div
+            className="mt-2.5 flex items-center justify-between border-t pt-2"
+            style={{ borderColor: "var(--border-hairline)" }}
+          >
             <button
               type="button"
               onClick={() => handleSelectDay(todayIso)}
-              className="rounded-[4px] border border-[#262D35] bg-[#161B22] px-2 py-1 text-[11px] font-medium text-[#E5C378] transition-colors hover:border-[#E5C378] hover:bg-[#201B11] cursor-pointer"
+              className="ex-control px-2.5 py-1 text-xs font-medium cursor-pointer"
             >
               Сегодня
             </button>
@@ -386,7 +423,7 @@ export function DateInput({
                 if (value !== "") onChange("");
                 setOpen(false);
               }}
-              className="rounded-[4px] px-2 py-1 text-[11px] font-medium text-[#8E95A0] transition-colors hover:text-[#EF4444] cursor-pointer"
+              className="ex-btn-ghost px-2 py-1 text-xs font-medium cursor-pointer"
             >
               Очистить
             </button>

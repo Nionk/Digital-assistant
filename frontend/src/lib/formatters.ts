@@ -164,6 +164,128 @@ export function formatDateRange(startIso: string, endIso: string): string {
   return `${sDay} ${MONTHS_GENITIVE[sMonth]} – ${eDay} ${MONTHS_GENITIVE[eMonth]} ${sYear}`;
 }
 
+/**
+ * Единая цельная строка даты без разрыва стилей между цифрой и месяцем:
+ * «14–16 апреля», «22 мая», «29 мая – 2 июня».
+ * Год добавляется только если отличается от текущего.
+ */
+export function formatEventDateUnified(
+  startIso: string,
+  endIso: string,
+  referenceDate: Date = new Date()
+): string {
+  const start = parseIsoDate(startIso);
+  const end = parseIsoDate(endIso);
+
+  const sDay = start.getDate();
+  const eDay = end.getDate();
+  const sMonth = start.getMonth();
+  const eMonth = end.getMonth();
+  const sYear = start.getFullYear();
+  const showYear = sYear !== referenceDate.getFullYear();
+  const yearSuffix = showYear ? ` ${sYear}` : "";
+
+  if (startIso === endIso) {
+    return `${sDay} ${MONTHS_GENITIVE[sMonth]}${yearSuffix}`;
+  }
+  if (sMonth === eMonth && sYear === end.getFullYear()) {
+    return `${sDay}–${eDay} ${MONTHS_GENITIVE[sMonth]}${yearSuffix}`;
+  }
+  return `${sDay} ${MONTHS_GENITIVE[sMonth]} – ${eDay} ${MONTHS_GENITIVE[eMonth]}${yearSuffix}`;
+}
+
+/**
+ * Живой обратный отсчёт до мероприятия и длительность:
+ * «Через 19 дней», «Через 6 недель», «Завтра», «Сегодня», «Идёт сейчас», «Завершено».
+ */
+export function formatEventCountdown(
+  startIso: string,
+  endIso: string,
+  referenceDate: Date = new Date()
+): {
+  countdownLabel: string;
+  durationText: string;
+  isPast: boolean;
+  isOngoing: boolean;
+} {
+  const start = parseIsoDate(startIso);
+  const end = parseIsoDate(endIso);
+  const today = new Date(
+    referenceDate.getFullYear(),
+    referenceDate.getMonth(),
+    referenceDate.getDate()
+  );
+
+  const msPerDay = 1000 * 60 * 60 * 24;
+  const diffToStart = Math.round((start.getTime() - today.getTime()) / msPerDay);
+  const diffToEnd = Math.round((end.getTime() - today.getTime()) / msPerDay);
+  const durationDays = Math.max(
+    1,
+    Math.round((end.getTime() - start.getTime()) / msPerDay) + 1
+  );
+
+  const durationText = `${durationDays} ${pluralizeRu(durationDays, ["день", "дня", "дней"])}`;
+
+  if (diffToEnd < 0) {
+    return {
+      countdownLabel: "Завершено",
+      durationText,
+      isPast: true,
+      isOngoing: false,
+    };
+  }
+
+  if (diffToStart <= 0 && diffToEnd >= 0) {
+    return {
+      countdownLabel: diffToStart === 0 && durationDays === 1 ? "Сегодня" : "Идёт сейчас",
+      durationText,
+      isPast: false,
+      isOngoing: true,
+    };
+  }
+
+  if (diffToStart === 1) {
+    return { countdownLabel: "Завтра", durationText, isPast: false, isOngoing: false };
+  }
+
+  if (diffToStart < 35) {
+    return {
+      countdownLabel: `Через ${diffToStart} ${pluralizeRu(diffToStart, ["день", "дня", "дней"])}`,
+      durationText,
+      isPast: false,
+      isOngoing: false,
+    };
+  }
+
+  if (diffToStart < 60) {
+    const weeks = Math.round(diffToStart / 7);
+    return {
+      countdownLabel: `Через ${weeks} ${pluralizeRu(weeks, ["неделю", "недели", "недель"])}`,
+      durationText,
+      isPast: false,
+      isOngoing: false,
+    };
+  }
+
+  const months = Math.max(2, Math.round(diffToStart / 30.4));
+  if (months < 12) {
+    return {
+      countdownLabel: `Через ${months} ${pluralizeRu(months, ["месяц", "месяца", "месяцев"])}`,
+      durationText,
+      isPast: false,
+      isOngoing: false,
+    };
+  }
+
+  const years = Math.floor(months / 12);
+  return {
+    countdownLabel: `Через ${years} ${pluralizeRu(years, ["год", "года", "лет"])}`,
+    durationText,
+    isPast: false,
+    isOngoing: false,
+  };
+}
+
 export function formatCalendarBadge(startIso: string, endIso: string): {
   dayText: string;
   monthText: string;
