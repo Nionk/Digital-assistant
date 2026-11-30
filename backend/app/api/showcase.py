@@ -11,7 +11,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.constants import FAQ_QUICK_CHIPS
 from app.core.database import get_async_session
-from app.core.timeutils import today_local
 from app.models.models import (
     ChatMessage,
     Client,
@@ -131,11 +130,8 @@ async def get_public_showcase(
     items_res = await db.execute(items_stmt)
     items = items_res.scalars().all()
 
-    today = today_local()
     showcase_items: list[ShowcaseEventItemOut] = []
-    total_actual = 0.0
-    total_savings = 0.0
-    earliest_deadline: datetime.date | None = None
+    total_price = 0.0
 
     # Пакетная загрузка связанных Event и EventTariff для устранения N+1 запросов
     ev_ids_to_fetch = {item.event_id for item in items if not item.event}
@@ -209,38 +205,18 @@ async def get_public_showcase(
                 )
 
         if tariff is not None:
-            base = float(tariff.base_price) if tariff.base_price is not None else None
-            eb = float(tariff.early_bird_price) if tariff.early_bird_price is not None else None
-            actual = base
-            savings = 0.0
-            if base is not None and eb is not None and tariff.early_bird_deadline and tariff.early_bird_deadline >= today:
-                actual = eb
-                if base > eb:
-                    savings = round(base - eb, 2)
-
-            if (
-                savings > 0
-                and tariff.early_bird_deadline
-                and (earliest_deadline is None or tariff.early_bird_deadline < earliest_deadline)
-            ):
-                earliest_deadline = tariff.early_bird_deadline
-
+            price = float(tariff.base_price) if tariff.base_price is not None else None
             tariff_name = tariff.tariff_name
             role = _normalize_role(tariff.participation_role)
             included_benefits = tariff.included_benefits
-            eb_deadline = tariff.early_bird_deadline
         else:
-            base = None
-            actual = None
-            savings = 0.0
+            price = None
             tariff_name = "Базовый пакет участия (уточняется)"
             role = "delegate"
             included_benefits = "Условия участия уточняются у персонального менеджера."
-            eb_deadline = None
 
-        if actual is not None:
-            total_actual += actual
-        total_savings += savings
+        if price is not None:
+            total_price += price
 
         ev_fmt = _normalize_event_format(event.event_format)
         reaction = _normalize_reaction(item.client_reaction)
@@ -260,10 +236,7 @@ async def get_public_showcase(
                 themes=list(event.themes or []),
                 tariff_name=tariff_name,
                 participation_role=role,
-                actual_price=actual,
-                base_price=base,
-                early_bird_deadline=eb_deadline,
-                savings=savings,
+                price=price,
                 included_benefits=included_benefits,
                 ai_rationale=item.ai_rationale or "",
                 client_reaction=reaction,
@@ -279,9 +252,7 @@ async def get_public_showcase(
         manager_email=manager.email if manager else None,
         pitch_text=selection.generated_pitch_text or "Здравствуйте! Направляем вашу персональную подборку мероприятий.",
         total_events_count=len(showcase_items),
-        total_actual_price=round(total_actual, 2),
-        total_savings=round(total_savings, 2),
-        min_early_bird_deadline=earliest_deadline,
+        total_price=round(total_price, 2),
         items=showcase_items,
         faq_quick_chips=list(FAQ_QUICK_CHIPS),
     )

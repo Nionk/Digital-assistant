@@ -1,5 +1,4 @@
 import asyncio
-import datetime
 import hashlib
 import logging
 import re
@@ -12,7 +11,6 @@ from sqlalchemy import case, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.timeutils import today_local
 from app.models.models import (
     ChatMessage,
     Client,
@@ -234,28 +232,22 @@ async def _retrieve_regulation_chunks(
     return fallback_text[:35000]
 
 
-def _build_tariff_context(tariff: EventTariff | None, today: datetime.date) -> str:
+def _build_tariff_context(tariff: EventTariff | None) -> str:
     """Формирует текстовый контекст параметров рекомендованного тарифа для системного промпта."""
     if tariff is None:
         return "Рекомендованный тариф: не зафиксирован (общие условия участия)."
 
     base_val = float(tariff.base_price) if tariff.base_price is not None else None
-    eb_val = float(tariff.early_bird_price) if tariff.early_bird_price is not None else None
-    eb_dl = tariff.early_bird_deadline
-
-    price_parts: list[str] = []
     if base_val is None:
-        price_parts.append("Базовая стоимость: По запросу")
+        price_str = "Стоимость: По запросу"
+    elif base_val == 0.0:
+        price_str = "Стоимость: Бесплатно (0 руб.)"
     else:
-        price_parts.append(f"Базовая стоимость: {int(base_val)} руб. (с НДС)")
-
-    if eb_val is not None and eb_dl is not None:
-        status_eb = "активна" if eb_dl >= today else "завершена"
-        price_parts.append(f"Цена Early Bird: {int(eb_val)} руб. до {eb_dl.isoformat()} ({status_eb})")
+        price_str = f"Стоимость: {int(base_val)} руб. (с НДС)"
 
     return (
         f"Рекомендованный тариф: «{tariff.tariff_name}» (роль: {tariff.participation_role}). "
-        f"{'; '.join(price_parts)}. "
+        f"{price_str}. "
         f"Включенные опции: {tariff.included_benefits or 'согласно общей программе'}."
     )
 
@@ -332,10 +324,9 @@ def _build_rag_prompts(
     tariff: EventTariff | None,
     regulation_text: str,
     question_clean: str,
-    today: datetime.date,
 ) -> tuple[str, str]:
     """Формирует системный и пользовательский промпты для изолированного RAG."""
-    tariff_context = _build_tariff_context(tariff, today)
+    tariff_context = _build_tariff_context(tariff)
     location_str = "Онлайн" if event.is_online else (event.city or "Не указан")
     summary_line = (
         f"- Краткое описание: {event.summary.strip()}\n"
@@ -352,7 +343,7 @@ def _build_rag_prompts(
         "'По запросу' либо в тексте регламента прямо сказано, что цены не публикуются в открытом доступе / уточняются по заявке — "
         "это ПОДТВЕРЖДЕННЫЙ факт (`is_answer_found=True`). Вежливо сообщи, что стоимость предоставляется по запросу "
         "(и предложи уточнить точный расчет через куратора или заявку на сайте), указав дословную `source_quote` "
-        "(например, фразу из регламента или `Базовая стоимость: По запросу`).\n"
+        "(например, фразу из регламента или `Стоимость: По запросу`).\n"
         "3. Если точного ответа в тексте регламента, кратком описании и параметрах тарифа НЕТ, обязательно верни `is_answer_found=False`, "
         "`source_quote=None` и вежливо напиши: 'Точных данных по этому вопросу нет в открытом регламенте мероприятия "
         "(как правило, такие детали согласовываются с оргкомитетом в индивидуальном порядке). "
@@ -537,9 +528,6 @@ async def ask_regulation_question(
             "сколько стоит",
             "тариф",
             "пакет",
-            "скидк",
-            "early bird",
-            "раннего бронирования",
         )
     )
     if cached_rag is None and tariff_id != 0 and not is_tariff_dependent_q:
@@ -557,15 +545,13 @@ async def ask_regulation_question(
             fallback_text=regulation_text,
         )
 
-    today = today_local()
     system_prompt, user_prompt = _build_rag_prompts(
         event=event,
         tariff=tariff,
         regulation_text=regulation_text,
         question_clean=question_clean,
-        today=today,
     )
-    tariff_text = _build_tariff_context(tariff, today)
+    tariff_text = _build_tariff_context(tariff)
     location_desc = "Онлайн" if event.is_online else (event.city or "Локация не указана")
     summary_block = (
         f"\nОписание: {event.summary.strip()}"
